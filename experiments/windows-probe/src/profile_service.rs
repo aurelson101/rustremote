@@ -77,9 +77,13 @@ pub fn save(
         .iter()
         .filter_map(|p| p.credential_ref.as_deref())
         .collect();
-    let cleanup_failed = old.difference(&keep).fold(false, |failed, reference| {
-        backend.credential_remove(reference).is_err() || failed
-    });
+    // Attempt every removal: a short-circuiting `any` would stop at the first
+    // failure and leave the remaining obsolete secrets in Credential Manager.
+    let cleanup_failed = old
+        .difference(&keep)
+        .filter(|reference| backend.credential_remove(reference).is_err())
+        .count()
+        > 0;
     Ok(Saved {
         data,
         warning: cleanup_failed
@@ -273,6 +277,7 @@ mod tests {
         references: Mutex<Vec<String>>,
         fail_save: AtomicBool,
         fail_remove: AtomicBool,
+        fail_next_remove: AtomicBool,
     }
     impl Backend for Fake {
         fn load(&self) -> Result<(Workspace, bool), String> {
@@ -295,7 +300,9 @@ mod tests {
             Ok(value)
         }
         fn credential_remove(&self, reference: &str) -> Result<(), String> {
-            if self.fail_remove.load(Ordering::Relaxed) {
+            if self.fail_remove.load(Ordering::Relaxed)
+                || self.fail_next_remove.swap(false, Ordering::Relaxed)
+            {
                 return Err("Injected vault failure".into());
             }
             self.references.lock().unwrap().retain(|r| r != reference);
@@ -372,6 +379,36 @@ mod tests {
         let saved = save(&backend, &first, Workspace::default(), false, None).unwrap();
         assert!(saved.warning.is_some());
         assert!(backend.load().unwrap().0.profiles.is_empty());
+    }
+    #[test]
+    fn failed_cleanup_still_attempts_every_obsolete_vault_entry() {
+        let backend = Fake::default();
+        let first = save(
+            &backend,
+            &Workspace::default(),
+            data(),
+            false,
+            Some(secret()),
+        )
+        .unwrap()
+        .data;
+        let mut two = first.clone();
+        let mut other = two.profiles[0].clone();
+        other.name = "Lab 2".into();
+        other.host = "127.0.0.2".into();
+        other.credential_ref = None;
+        two.profiles.push(other);
+        let mut change = secret();
+        change.index = 1;
+        let second = save(&backend, &first, two, false, Some(change))
+            .unwrap()
+            .data;
+        assert_eq!(backend.references.lock().unwrap().len(), 2);
+        backend.fail_next_remove.store(true, Ordering::Relaxed);
+        let saved = save(&backend, &second, Workspace::default(), false, None).unwrap();
+        assert!(saved.warning.is_some());
+        // Only the injected failure remains: the other entry was still removed.
+        assert_eq!(backend.references.lock().unwrap().len(), 1);
     }
     #[test]
     fn import_export_scrubs_references_and_preserves_existing_exports() {
