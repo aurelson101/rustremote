@@ -251,7 +251,7 @@ or a compatible KWallet setup. RustRemote does not install or start system servi
 
 ## Build and verify
 
-Source builds require Rust/Cargo with edition 2024 support, GTK ≥ 4.8 and
+Source builds require Rust/Cargo 1.93 or later (`rust-version`), GTK ≥ 4.8 and
 VTE GTK4 ≥ 0.70 development packages, OpenSSL, libssh2, pkg-config and a C compiler.
 
 ```bash
@@ -268,6 +268,14 @@ python3 scripts/build-portable-appimage.py --validate
 
 The build downloads checksum-pinned base/toolchain inputs, vendors locked Rust
 crates, and installs build dependencies only inside `.tools/portable`.
+
+The Linux, macOS and Windows packages share one version, the root `Cargo.toml`
+version (source: 0.9.4). `python3 scripts/package-version.py --check` verifies
+that the shared core and the Windows preview manifests match it. The **Packages**
+workflow (push to `release/**` or manual run) builds and verifies the AppImage in
+Debian 12, the macOS bundle and the Windows MSI from the same commit, as CI
+artifacts; publishing a release remains a separate, explicit step. Each package
+includes the licence text of every Rust crate it links (`rust-crates` folder).
 `RUSTREMOTE_NATIVE_BUILD=1 ./scripts/build-appimage.sh` creates a package for the
 current build system instead of the portable baseline.
 

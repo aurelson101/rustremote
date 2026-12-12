@@ -127,21 +127,11 @@ abi = {'architecture': 'x86_64', 'minimum_glibc': '.'.join(map(str, minimum)),
        'gtk': subprocess.check_output(['pkg-config', '--modversion', 'gtk4'], text=True).strip(),
        'vte': subprocess.check_output(['pkg-config', '--modversion', 'vte-2.91-gtk4'], text=True).strip()}
 (appdir / 'usr/share/licenses/ABI.json').write_text(json.dumps(abi, indent=2) + '\n')
-metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--format-version=1', '--filter-platform=x86_64-unknown-linux-gnu']))
-for package in metadata['packages']:
-    manifest.append(f"{package['name']} {package['version']}: {package.get('license') or package.get('license_file') or 'licence non renseignée'}")
-    if package['name'] == 'rustremote':
-        for notice in ('LICENSE', 'NOTICE', 'PRIVACY.md'):
-            shutil.copy2(notice, appdir / 'usr/share/licenses' / ('RustRemote-' + notice))
-        continue
-    folder = Path(package['manifest_path']).parent
-    licenses = [p for p in folder.iterdir() if p.is_file() and p.name.upper().startswith(('LICENSE', 'COPYING', 'COPYRIGHT'))]
-    if not licenses:
-        licenses = [p for p in Path('packaging/third-party').glob(f"{package['name']}-{package['version']}-LICENSE*") if not p.name.endswith('.source')]
-    if not licenses:
-        raise SystemExit('Licence crate introuvable : ' + package['name'])
-    for source in licenses:
-        shutil.copy2(source, appdir / 'usr/share/licenses' / f"{package['name']}-{source.name}")
+for notice in ('LICENSE', 'NOTICE', 'PRIVACY.md'):
+    shutil.copy2(notice, appdir / 'usr/share/licenses' / ('RustRemote-' + notice))
+# Crates du workspace (rustremote, rustremote-core) : GPL-3.0-only ci-dessus.
+subprocess.run([sys.executable, 'scripts/crate-licenses.py', '--target', 'x86_64-unknown-linux-gnu',
+                str(appdir / 'usr/share/licenses/rust-crates')], check=True)
 (appdir / 'usr/share/licenses/MANIFEST.txt').write_text('\n'.join(manifest) + '\n')
 PY
 cat > "$appdir/AppRun" <<'APPRUN'

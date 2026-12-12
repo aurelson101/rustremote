@@ -161,8 +161,6 @@ def collect_licenses(resources, copied):
                      f"{', '.join(libraries)} — {files}")
     root.mkdir(exist_ok=True)
     (root / "THIRD-PARTY.txt").write_text("\n".join(lines) + "\n")
-    for name in ("LICENSE", "NOTICE"):
-        shutil.copy2(Path(__file__).resolve().parent.parent / name, root / f"RustRemote-{name}")
 if sys.platform != "darwin":
     parser.error("macOS is required to build the application bundle")
 
@@ -191,6 +189,12 @@ with tempfile.TemporaryDirectory(prefix=".rustremote-build-", dir=destination.pa
         shutil.copy2(binaries / name, executables / name)
     if not args.homebrew_runtime:
         bundle_runtime(contents, executables, resources)
+    licenses = resources / "licenses"
+    licenses.mkdir(exist_ok=True)
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(root / name, licenses / f"RustRemote-{name}")
+    subprocess.run([sys.executable, str(root / "scripts/crate-licenses.py"),
+                    str(licenses / "rust-crates")], cwd=root, check=True)
 
     iconset = staging / "RustRemote.iconset"
     iconset.mkdir()

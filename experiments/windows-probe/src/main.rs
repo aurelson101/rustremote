@@ -61,6 +61,11 @@ fn main() -> std::process::ExitCode {
         return win_ssh::askpass();
     }
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--version") {
+        // Checked by the MSI qualification against the package version.
+        println!("RustRemote Windows Preview {}", env!("CARGO_PKG_VERSION"));
+        return std::process::ExitCode::SUCCESS;
+    }
     #[cfg(windows)]
     if args.iter().any(|a| a == "--purge-user-data") {
         // Invoked by the MSI uninstaller (REMOVEUSERDATA=1) as the uninstalling user.

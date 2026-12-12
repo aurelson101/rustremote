@@ -30,6 +30,14 @@ Contents/Frameworks, liées dynamiquement et remplaçables. Leurs licences et un
 inventaire (Contents/Resources/licenses/THIRD-PARTY.txt) sont inclus dans le paquet ;
 les sources sont disponibles auprès des projets amont et de Homebrew.
 
+Le MSI Windows (packaging/windows) installe l'exécutable de l'aperçu Windows, le
+client FreeRDP et les DLL MSYS2 UCRT64 qu'ils importent, avec les licences de ces
+paquets MSYS2 dans share/licenses. Ces bibliothèques restent liées dynamiquement.
+
+Les trois paquets (AppImage, macOS, MSI) incluent le texte de licence de chaque crate
+Rust résolue pour leur cible et l'inventaire RUST-CRATES.txt (dossier rust-crates),
+produits par scripts/crate-licenses.py.
+
 Les captures de docs/screenshots montrent uniquement des profils et des données de
 laboratoire locaux. Elles ne présentent aucun accès à une infrastructure utilisateur.
 assets/maquette-rustremote.png est une référence conceptuelle, pas une capture de

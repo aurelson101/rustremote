@@ -308,7 +308,7 @@ mod tests {
     fn encrypted_queue_never_stores_paths_or_credentials_in_plaintext() {
         let root = tempfile::tempdir().unwrap();
         let profile = crate::profiles::tests::example();
-        let password = age::x25519::Identity::generate().to_string();
+        let password = age::pq::Identity::generate().to_string();
         let store = Store::new(root.path().join("profiles.age"), Some(password));
         let mut engine = Engine::open(store.clone(), &profile).unwrap();
         engine

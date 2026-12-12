@@ -34,3 +34,7 @@ for relative in ("share/glib-2.0/schemas", "share/icons/hicolor", "share/license
 for name in ("LICENSE", "NOTICE"):
     shutil.copy2(name, output / name)
 shutil.copy2("experiments/windows-probe/README.md", output / "README.md")
+# Licence texts of the Rust crates linked into the shipped executable.
+subprocess.run([sys.executable, "scripts/crate-licenses.py", "--manifest-path",
+                "experiments/windows-probe/Cargo.toml",
+                str(output / "share/licenses/rust-crates")], check=True)

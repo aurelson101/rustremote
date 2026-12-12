@@ -88,7 +88,7 @@ def run():
     work = root / 'work'; work.mkdir(exist_ok=True)
     for name in ['Cargo.toml', 'Cargo.lock', 'build.rs', 'LICENSE', 'NOTICE', 'PRIVACY.md']:
         shutil.copy2(ROOT / name, work / name)
-    for name in ['src', 'assets', 'packaging', 'scripts']:
+    for name in ['src', 'crates', 'assets', 'packaging', 'scripts']:
         shutil.copytree(ROOT / name, work / name, dirs_exist_ok=True)
     tools = work / '.tools'; tools.mkdir(exist_ok=True)
     for name in ['appimagetool-x86_64.AppImage', 'runtime-x86_64']:
@@ -111,6 +111,8 @@ set -euo pipefail
 if [[ -z ${FAKEROOTKEY:-} ]]; then
     if [[ ! -x /usr/bin/fakeroot-sysv ]]; then
         cd /build
+        # The slim base image ships without package lists (fresh cache, e.g. CI).
+        apt-get -o APT::Sandbox::User=root update
         apt-get -o APT::Sandbox::User=root download fakeroot libfakeroot
         for archive in /build/fakeroot_*.deb /build/libfakeroot_*.deb; do dpkg-deb -x "$archive" /; done
     fi
