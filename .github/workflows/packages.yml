@@ -1,0 +1,94 @@
+name: Packages
+# Builds and verifies the Linux, macOS and Windows packages of one commit, all
+# named after the root Cargo.toml version. Artifacts only: publishing a release
+# remains a separate, explicitly approved step.
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package-version.py --check
+      - name: Host toolchain (vendors the locked crates)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Allow the unprivileged user namespace of the rootless build
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Portable AppImage built and started in pinned Debian 12
+        run: python3 scripts/build-portable-appimage.py --validate
+      - name: Verify package on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgbm1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1
+          version=$(python3 scripts/package-version.py)
+          image="RustRemote-$version-preview-x86_64.AppImage"
+          cd dist
+          sha256sum --check "$image.sha256"
+          APPIMAGE_EXTRACT_AND_RUN=1 "./$image" --version | tee version.txt
+          grep -Fx "RustRemote $version — Linux SSH/RDP client" version.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-appimage-x86_64
+          path: |
+            dist/RustRemote-*-preview-x86_64.AppImage
+            dist/RustRemote-*-preview-x86_64.AppImage.sha256
+            dist/RustRemote-*-ABI.json
+            dist/build-packages.txt
+          if-no-files-found: error
+
+  macos-app:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package-version.py --check
+      - name: Homebrew build dependencies
+        run: brew install rust pkgconf gtk4 vte3 openssl@4
+      - name: Self-contained application bundle
+        run: python3 scripts/build-macos-app.py
+      - name: Verify and archive
+        run: |
+          version=$(python3 scripts/package-version.py)
+          app=dist/RustRemote.app
+          codesign --verify --strict --deep "$app"
+          "$app/Contents/MacOS/rustremote" --version | tee dist/version.txt
+          grep -Fx "RustRemote $version — macOS SSH/SFTP/RDP preview" dist/version.txt
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+          plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist" | tee dist/minimum-macos.txt
+          test -s "$app/Contents/Resources/licenses/rust-crates/RUST-CRATES.txt"
+          stage=$(mktemp -d)
+          ditto "$app" "$stage/RustRemote.app"
+          cp LICENSE NOTICE "$stage/"
+          zip="RustRemote-$version-preview-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc "$stage" "dist/$zip"
+          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-app-arm64
+          path: |
+            dist/RustRemote-*-preview-macos-arm64.zip
+            dist/RustRemote-*-preview-macos-arm64.zip.sha256
+            dist/minimum-macos.txt
+          if-no-files-found: error
+
+  windows-msi:
+    uses: ./.github/workflows/windows-probe.yml
+    with:
+      target: both
