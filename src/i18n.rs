@@ -151,5 +151,14 @@ mod tests {
         }
         assert_eq!(text("Paramètres"), "Settings");
         assert_eq!(text("my-host.example.invalid"), "my-host.example.invalid");
+        // Demo/offline banners and the transfer header were shown in French.
+        assert_eq!(
+            text("MODE HORS LIGNE · connexions réseau interdites"),
+            "OFFLINE MODE · network connections blocked"
+        );
+        assert_eq!(
+            text("Fichier       Progression       Statut"),
+            "File       Progress       Status"
+        );
     }
 }

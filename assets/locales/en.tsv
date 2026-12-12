@@ -488,3 +488,9 @@ Modification de la file en cours, réessayez après sa fin	Queue update in progr
 Profils limités à 2 Mio	Profiles are limited to 2 MiB
 Export limité à 2 Mio	Export is limited to 2 MiB
 Les chemins de ce profil doivent être adaptés au système actuel	Remap this profile’s file paths for the current operating system
+DÉMONSTRATION · profils temporaires · aucune connexion réelle	DEMO · temporary profiles · no real connection
+MODE HORS LIGNE · connexions réseau et diagnostics réels interdits	OFFLINE MODE · network connections and real diagnostics blocked
+MODE HORS LIGNE · connexions réseau interdites	OFFLINE MODE · network connections blocked
+Fichier       Progression       Statut	File       Progress       Status
+Exemples hors ligne	Offline examples
+Données de démonstration — aucun serveur connecté.	Demo data — no server connected.
