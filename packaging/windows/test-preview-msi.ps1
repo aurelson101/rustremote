@@ -99,4 +99,5 @@ if (@(Get-Entries).Count -ne 0) { throw 'Uninstall left an Add/Remove Programs e
 if (Test-Path 'HKCU:\Software\RustRemote') { throw 'Uninstall left the per-user registry key' }
 if ((Get-MachinePath) -ne $pathBefore) { throw 'Uninstall left a modified system PATH' }
 $hash = (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLowerInvariant()
-"$hash  $([IO.Path]::GetFileName($msi))" | Set-Content -Encoding ascii "$msi.sha256"
+# LF ending so `sha256sum -c` / `shasum -c` accept the file on Linux and macOS.
+[IO.File]::WriteAllText("$msi.sha256", "$hash  $([IO.Path]::GetFileName($msi))`n", [Text.Encoding]::ASCII)
