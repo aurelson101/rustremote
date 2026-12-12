@@ -87,7 +87,9 @@ jobs:
       - name: Shared models without Unix adapters
         run: cargo test --locked -p rustremote-core --no-default-features
       - name: Lint Windows preview (cfg(windows) code)
-        run: cargo clippy --locked --manifest-path experiments/windows-probe/Cargo.toml --all-targets -- -D warnings
+        # `cargo clippy` would look in $CARGO_HOME/bin first and pick the runner's
+        # rustup (MSVC) proxy; call the MSYS2 UCRT64 clippy found on PATH instead.
+        run: cargo-clippy clippy --locked --manifest-path experiments/windows-probe/Cargo.toml --all-targets -- -D warnings
       - name: Probe tests and ConPTY self-test
         run: |
           cargo test --locked --manifest-path experiments/windows-probe/Cargo.toml
