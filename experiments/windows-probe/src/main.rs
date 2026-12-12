@@ -7,8 +7,38 @@ mod conpty;
 mod live;
 mod live_ui;
 mod probe_output;
+mod profile_service;
+mod profile_ui;
+mod rdp;
+mod rdp_ui;
+#[allow(dead_code)]
+#[path = "../../../src/sftp.rs"]
+mod sftp;
+#[cfg(windows)]
+mod sftp_lab;
+#[path = "../../../src/sftp_platform.rs"]
+mod sftp_platform;
+#[path = "../../../src/sftp_replace.rs"]
+mod sftp_replace;
+mod profiles {
+    pub use rustremote_core::profiles::*;
+}
+mod sftp_ui;
+mod ssh_launch;
+#[cfg(windows)]
+#[path = "win_route.rs"]
+mod ssh_route;
+#[cfg(not(windows))]
+#[path = "../../../src/ssh_route.rs"]
+mod ssh_route;
 mod terminal;
 mod terminal_keys;
+#[cfg(windows)]
+mod win_credentials;
+#[cfg(windows)]
+mod win_ssh;
+#[cfg(windows)]
+mod win_storage;
 
 struct ProbeResult {
     report: String,
@@ -26,7 +56,33 @@ fn probe() -> Result<ProbeResult, String> {
     }
 }
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    if std::env::var_os(win_ssh::PROFILE_ENV).is_some() {
+        return win_ssh::askpass();
+    }
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(windows)]
+    if args.iter().any(|a| a == "--purge-user-data") {
+        // Invoked by the MSI uninstaller (REMOVEUSERDATA=1) as the uninstalling user.
+        let result = win_credentials::purge_all().and_then(|count| {
+            let directory = win_storage::directory()?;
+            if directory.exists() {
+                std::fs::remove_dir_all(&directory)
+                    .map_err(|_| "Cannot remove the user data directory".to_string())?;
+            }
+            Ok(count)
+        });
+        return match result {
+            Ok(count) => {
+                println!("USER_DATA_PURGED: {count} credential(s), profile directory removed");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     if args.iter().any(|a| a == "--self-test") {
         return match probe() {
             Ok(report) => {
@@ -51,7 +107,108 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
+    if args.iter().any(|a| a == "--self-test-sftp") {
+        #[cfg(windows)]
+        let result = sftp_lab::run();
+        #[cfg(not(windows))]
+        let result: Result<String, String> =
+            Err("Native SFTP qualification requires Windows".into());
+        return match result {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--self-test-ssh") {
+        #[cfg(windows)]
+        let result = win_ssh::self_test();
+        #[cfg(not(windows))]
+        let result: Result<String, String> =
+            Err("SSH native qualification requires Windows".into());
+        return match result {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--self-test-rdp-nla" | "--self-test-rdp-nla-freerdp"
+        )
+    }) {
+        #[cfg(windows)]
+        let result = rdp::nla_lab(args.iter().any(|a| a == "--self-test-rdp-nla-freerdp"));
+        #[cfg(not(windows))]
+        let result: Result<String, String> = Err("Native RDP NLA lab requires Windows".into());
+        return match result {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--self-test-rdp") {
+        #[cfg(windows)]
+        let result = rdp::self_test();
+        #[cfg(not(windows))]
+        let result: Result<String, String> =
+            Err("Native RDP configuration test requires Windows".into());
+        return match result {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--self-test-storage") {
+        #[cfg(windows)]
+        let result = win_storage::self_test().and_then(|storage| {
+            win_credentials::self_test().map(|credentials| format!("{storage}\n{credentials}"))
+        });
+        #[cfg(not(windows))]
+        let result: Result<String, String> = Err("Storage qualification requires Windows".into());
+        return match result {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if args.iter().any(|a| a == "--smoke-sftp-ui") {
+        return match sftp_ui::laboratory() {
+            Ok(true) => std::process::ExitCode::SUCCESS,
+            Ok(false) => std::process::ExitCode::FAILURE,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     let capture_ui = args.iter().any(|a| a == "--capture-ui");
+    let smoke_profiles = args.iter().any(|a| a == "--smoke-profiles-ui");
     let smoke_live = args.iter().any(|a| a == "--smoke-live-ui");
     let smoke = args.iter().any(|a| a == "--smoke-ui");
     let smoke_ok = Rc::new(Cell::new(false));
@@ -61,10 +218,23 @@ fn main() -> std::process::ExitCode {
         .build();
     app.connect_activate(move |app| {
         if let Some(settings) = gtk::Settings::default() {
-            settings.set_gtk_application_prefer_dark_theme(true);
+            if let Some(property) = settings.find_property("gtk-interface-color-scheme") {
+                if let Some(value) = gtk::glib::EnumClass::with_type(property.value_type())
+                    .and_then(|class| class.to_value_by_nick("dark"))
+                {
+                    settings.set_property_from_value("gtk-interface-color-scheme", &value);
+                }
+            } else {
+                settings.set_gtk_application_prefer_dark_theme(true);
+            }
         }
         let css = gtk::CssProvider::new();
-        css.load_from_data("#ansi-screen { background: #151b24; padding: 12px; font-size: 14px; }");
+        css.load_from_data("#ansi-screen { background: #151b24; padding: 12px; font-size: 14px; }
+.profiles { background: #151b24; color: #e4e9f2; padding: 12px; }
+.profiles entry, .profiles passwordentry { background: #0e141d; border: 1px solid #334254; border-radius: 7px; min-height: 32px; }
+.profiles button { border-radius: 7px; padding: 8px 12px; }
+.profiles button.suggested-action { background: #2463b6; color: white; }
+.profiles list { background: #192332; border-radius: 8px; padding: 8px; }");
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
@@ -80,7 +250,7 @@ fn main() -> std::process::ExitCode {
         let title = gtk::Label::new(Some("RustRemote — Windows feasibility probe"));
         title.set_wrap(true);
         title.add_css_class("title-1"); body.append(&title);
-        let note = gtk::Label::new(Some("Technical prototype: GTK window and bounded local ConPTY test.\nLocal interactive terminal on Windows; remote profiles and MSI are not available yet."));
+        let note = gtk::Label::new(Some("Windows preview: local terminal and saved connection profiles.\nRemote protocol launch and MSI packaging are still being integrated."));
         note.set_wrap(true); body.append(&note);
         let status = gtk::Label::new(Some("Ready — local test only"));
         status.set_wrap(true); status.set_selectable(true); body.append(&status);
@@ -128,8 +298,10 @@ fn main() -> std::process::ExitCode {
         body.append(&run);
         let shell = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&body).build();
         let window = gtk::ApplicationWindow::builder().application(app).title("RustRemote Windows probe").default_width(760).default_height(600).child(&shell).build();
-        live_ui::attach(&body, &screen, &viewport, &status, &window, live_ui::SmokeOptions { enabled: smoke_live, capture: capture_ui, result: seen.clone() }, &run);
+        live_ui::attach(&body, &screen, &viewport, &status, &window, live_ui::Options { target: ssh_launch::Target::Local, auto_start:false, enabled: smoke_live, capture: capture_ui, result: seen.clone() }, &run);
+        profile_ui::attach(&body, &window, &status);
         window.present();
+        if smoke_profiles { profile_ui::smoke(&window, seen.clone(), capture_ui); }
         if smoke {
             let app = app.downgrade(); let seen = seen.clone();
             gtk::glib::timeout_add_local_once(Duration::from_secs(1), move || {
@@ -147,7 +319,7 @@ fn main() -> std::process::ExitCode {
         }
     });
     let result = app.run_with_args(&["rustremote-windows-probe"]);
-    if (smoke || smoke_live) && !smoke_ok.get() {
+    if (smoke || smoke_live || smoke_profiles) && !smoke_ok.get() {
         std::process::ExitCode::FAILURE
     } else {
         std::process::ExitCode::from(result.get())

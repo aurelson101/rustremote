@@ -183,3 +183,29 @@ Le permis global de découverte limite à un scan réel par processus. Il est li
 Les résultats sont invalidés lors des changements de cible/mode, le job est annulé
 et une réponse de génération obsolète est ignorée. Fin normale, annulation et
 expiration sont distinguées pour ne pas présenter un inventaire partiel comme complet.
+
+## Lancement mstsc Windows (prototype)
+Le secret reste référencé dans le JSON et conservé dans Credential Manager.
+Pour le lancement, une copie UTF16 en mémoire effaçable est protégée par DPAPI
+current-user, puis seule la valeur chiffrée est écrite dans le fichier .rdp
+éphémère à ACL privée. RustRemote n’écrit ni ne remplace d’entrée TERMSRV.
+Le fichier est retiré à la fermeture normale du contrôleur ; un crash peut
+laisser le fichier chiffré privé. DPAPI ne constitue pas une séparation contre
+un autre processus du même utilisateur ou un administrateur. Aucun secret
+clair n’est ajouté aux exports, arguments, variables d’environnement ou logs.
+
+Le lanceur laisse les consentements des fichiers RDP à l’utilisateur, sans
+affaiblir la politique Windows. Le laboratoire CI jetable peut seulement
+confirmer le libellé exact du consentement initial et le dialogue éditeur du
+profil généré : PID mstsc enfant possédé, destination affichée 127.0.0.1 et
+port éphémère exact dans le modèle/fichier privé généré,
+toutes les redirections décochées. Aucun clic sur une alerte de certificat ou
+sur une saisie d’identifiants ; aucune automatisation sur le poste personnel.
+
+Le certificat du simulateur publie une CRL signée sur un endpoint HTTP borné,
+lié seulement à 127.0.0.1 et ne servant que /ca.crl. Les fichiers privés ne sont
+pas exposés. Les diagnostics X509 gardent la révocation Online ; aucun NoCheck,
+aucune modification de stratégie. Le contrôle Python vérifie aussi l’identité IP
+du certificat. Le contrôle SSPI utilise uniquement NTLM avec les identifiants
+fictifs explicites, sans compte Windows créé ni authentification Kerberos/réseau
+externe. La confiance temporaire CurrentUser du seul test mstsc reste nettoyée.

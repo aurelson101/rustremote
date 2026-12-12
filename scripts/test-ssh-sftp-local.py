@@ -3,6 +3,7 @@
 Prérequis : Paramiko et OpenSSH. Sur macOS, --macos-gui-lab ajoute le rejeu GTK.
 """
 import errno
+import importlib.util
 import json
 import logging
 import os
@@ -17,6 +18,9 @@ import secrets
 import uuid
 
 import paramiko
+_spec = importlib.util.spec_from_file_location("sftp_lab_server", Path(__file__).with_name("sftp-lab-server.py"))
+_sftp_protocol = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_sftp_protocol)
 
 if "--macos-gui-lab" in sys.argv and (sys.platform != "darwin" or "--gui" not in sys.argv):
     sys.exit("--macos-gui-lab requires macOS and --gui <binary>")
@@ -228,7 +232,15 @@ with tempfile.TemporaryDirectory(prefix="rustremote-ssh-") as directory:
 
         def rename(self, old, new):
             try:
+                if self.path(new).exists(): return paramiko.SFTP_FAILURE
                 self.path(old).rename(self.path(new))
+                return paramiko.SFTP_OK
+            except OSError as error:
+                return paramiko.SFTPServer.convert_errno(error.errno)
+
+        def posix_rename(self, old, new):
+            try:
+                self.path(old).replace(self.path(new))
                 return paramiko.SFTP_OK
             except OSError as error:
                 return paramiko.SFTPServer.convert_errno(error.errno)
@@ -256,7 +268,6 @@ with tempfile.TemporaryDirectory(prefix="rustremote-ssh-") as directory:
             except OSError as error:
                 return paramiko.SFTPServer.convert_errno(error.errno)
 
-        posix_rename = rename
 
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -319,7 +330,7 @@ with tempfile.TemporaryDirectory(prefix="rustremote-ssh-") as directory:
             transport = paramiko.Transport(connection)
             transports.append(transport)
             transport.add_server_key(host)
-            transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Files)
+            transport.set_subsystem_handler("sftp", _sftp_protocol.ProtocolServer, Files)
             try:
                 handler=Server();handler.transport=transport
                 transport.start_server(server=handler)

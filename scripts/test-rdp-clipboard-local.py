@@ -3,6 +3,7 @@
 Nécessite GNOME Shell/Remote Desktop, PipeWire, GTK4/PyGObject, FreeRDP, Xvfb,
 xauth et FUSE. Ni sudo, ni service système, ni connexion hors loopback.
 """
+import argparse
 import json
 import os
 import pty
@@ -247,8 +248,12 @@ def inside(base):
         number = int(os.read(reader,32).strip()); os.close(reader)
         run(['xauth','-f',str(authority)], client, input=f'add :{number} . {cookie}\n'.encode())
         client.update(DISPLAY=f':{number}', XAUTHORITY=str(authority), GDK_BACKEND='x11')
+        freerdp = os.environ.get('RUSTREMOTE_CLIPRDR_CLIENT', 'xfreerdp3')
+        report['freerdp_version'] = run([freerdp, '/version'], client).decode().strip()
+        if 'FreeRDP version 3.' not in report['freerdp_version']:
+            raise RuntimeError('Le laboratoire requiert un client FreeRDP 3')
         pin = run(['openssl','x509','-in',str(certificate),'-noout','-fingerprint','-sha256'], server).decode().split('=')[1].strip().replace(':','').lower()
-        rdp = spawn(['xfreerdp3','/v:127.0.0.1:3391','/u:'+user,'/from-stdin:force',
+        rdp = spawn([freerdp,'/v:127.0.0.1:3391','/u:'+user,'/from-stdin:force',
                      '/sec:nla','/auth-pkg-list:none,ntlm','/cert:fingerprint:sha256:'+pin,
                      '/clipboard:direction-to:all,files-to:all','-drives','/audio-mode:2',
                      '/size:1280x800','/t:RustRemote-CLIPRDR-Lab','/log-level:WARN'], client, 'client', stdin=subprocess.PIPE)
@@ -288,9 +293,11 @@ def inside(base):
             assert request(source, {'op':'set','data':{'text/plain;charset=utf-8':value,'text/plain':value}}).get('ok')
             time.sleep(.5)
             result = request(destination, {'op':'get','mimes':['text/plain;charset=utf-8','text/plain']})
-            assert result.get('text') == value, (label, result)
-            report['text_'+label] = True
+            report['text_'+label] = result.get('text') == value
+            if not report['text_'+label]:
+                report['text_error_'+label] = result
         report['file_cases'] = []
+        report['file_errors'] = {}
         for label, source, destination, home in [('client_to_server',client_probe,server_probe,client['HOME']),
                                                ('server_to_client',server_probe,client_probe,server['HOME'])]:
             fixtures = Path(home)/'fixtures';fixtures.mkdir()
@@ -302,28 +309,33 @@ def inside(base):
             cases = [('one_file',['un.txt']),('multiple_files',['un.txt','deux.txt']),
                      ('one_folder',['dossier-un']),('multiple_folders',['dossier-un','dossier-deux'])]
             for case, names in cases:
-                paths=[fixtures/name for name in names]
-                uris='\r\n'.join(path.as_uri() for path in paths)+'\r\n'
-                request(source, {'op':'set','data':{'text/uri-list':uris,
-                         'x-special/gnome-copied-files':'copy\n'+'\n'.join(path.as_uri() for path in paths)}})
-                time.sleep(.5)
-                received=request(destination, {'op':'get','mimes':['text/uri-list']})
-                assert 'text' in received, (label,case,received)
-                urls=[line for line in received['text'].splitlines() if line and not line.startswith('#')]
-                assert len(urls)==len(paths), (label,case,urls)
-                for source_path, url in zip(paths,urls):
-                    parsed=urlparse(url);assert parsed.scheme=='file' and parsed.netloc in ('','localhost')
-                    remote=Path(unquote(parsed.path))
-                    assert remote!=source_path, 'URI du chemin source réutilisée : faux positif de copie'
-                    mountpoints=[Path(line.split()[4].replace('\\040',' ')) for line in Path('/proc/self/mountinfo').read_text().splitlines() if ' - fuse' in line]
-                    assert any(remote.is_relative_to(m) for m in mountpoints), 'Destination hors du montage CLIPRDR FUSE'
-                    if source_path.is_file():
-                        assert remote.read_bytes()==source_path.read_bytes()
-                    else:
-                        expected={str(p.relative_to(source_path)):p.read_bytes() for p in source_path.rglob('*') if p.is_file()}
-                        actual={str(p.relative_to(remote)):p.read_bytes() for p in remote.rglob('*') if p.is_file()}
-                        assert actual==expected
-                report['file_cases'].append(label+':'+case)
+                try:
+                    paths=[fixtures/name for name in names]
+                    uris='\r\n'.join(path.as_uri() for path in paths)+'\r\n'
+                    assert request(source, {'op':'set','data':{'text/uri-list':uris,
+                             'x-special/gnome-copied-files':'copy\n'+'\n'.join(path.as_uri() for path in paths)}}).get('ok')
+                    time.sleep(.5)
+                    received=request(destination, {'op':'get','mimes':['text/uri-list']})
+                    assert 'text' in received, (label,case,received)
+                    urls=[line for line in received['text'].splitlines() if line and not line.startswith('#')]
+                    assert len(urls)==len(paths), (label,case,urls)
+                    for source_path, url in zip(paths,urls):
+                        parsed=urlparse(url);assert parsed.scheme=='file' and parsed.netloc in ('','localhost')
+                        remote=Path(unquote(parsed.path))
+                        assert remote!=source_path, 'URI du chemin source réutilisée : faux positif de copie'
+                        mountpoints=[Path(line.split()[4].replace('\\040',' ')) for line in Path('/proc/self/mountinfo').read_text().splitlines() if ' - fuse' in line]
+                        assert any(remote.is_relative_to(m) for m in mountpoints), 'Destination hors du montage CLIPRDR FUSE'
+                        if source_path.is_file():
+                            assert remote.read_bytes()==source_path.read_bytes()
+                        else:
+                            expected={str(p.relative_to(source_path)):p.read_bytes() for p in source_path.rglob('*') if p.is_file()}
+                            actual={str(p.relative_to(remote)):p.read_bytes() for p in remote.rglob('*') if p.is_file()}
+                            assert actual==expected
+                    report['file_cases'].append(label+':'+case)
+                except AssertionError as error:
+                    report['file_errors'][f'{label}:{case}'] = str(error) or 'Contenu différent'
+        assert not report['file_errors'], 'Transferts CLIPRDR incomplets'
+        assert report['text_client_to_server'] and report['text_server_to_client'], 'Texte CLIPRDR non préservé dans les deux sens'
         report['success'] = True
     except Exception as error:
         report['error'] = str(error)
@@ -346,9 +358,17 @@ if __name__ == '__main__':
     elif '--inside' in sys.argv:
         inside(Path(sys.argv[-1]))
     else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--client', type=Path, help='Client FreeRDP 3 à comparer dans le laboratoire isolé')
+        args = parser.parse_args()
         with tempfile.TemporaryDirectory(prefix='rustremote-cliprdr-') as directory:
             base=Path(directory)
             env={'PATH':os.environ['PATH'],'LANG':'C.UTF-8','RUSTREMOTE_RDP_NS':'1'}
+            if args.client:
+                executable = args.client.resolve()
+                if not executable.is_file() or not os.access(executable, os.X_OK):
+                    parser.error('--client doit désigner un exécutable FreeRDP 3')
+                env['RUSTREMOTE_CLIPRDR_CLIENT'] = str(executable)
             log=ROOT/'dist/rdp-clipboard-local.log'
             log.parent.mkdir(exist_ok=True)
             with log.open('wb') as output:

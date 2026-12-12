@@ -7,7 +7,9 @@ use std::{
     time::Duration,
 };
 
-pub struct SmokeOptions {
+pub struct Options {
+    pub target: crate::ssh_launch::Target,
+    pub auto_start: bool,
     pub enabled: bool,
     pub capture: bool,
     pub result: Rc<Cell<bool>>,
@@ -19,7 +21,7 @@ pub fn attach(
     viewport: &gtk::ScrolledWindow,
     status: &gtk::Label,
     window: &gtk::ApplicationWindow,
-    smoke: SmokeOptions,
+    smoke: Options,
     diagnostic: &gtk::Button,
 ) {
     let session: Rc<RefCell<Option<Session>>> = Rc::new(RefCell::new(None));
@@ -30,7 +32,14 @@ pub fn attach(
         .column_spacing(8)
         .row_spacing(8)
         .build();
-    let start = gtk::Button::with_label("Open local terminal");
+    let start = gtk::Button::with_label(
+        if matches!(smoke.target, crate::ssh_launch::Target::Local) {
+            "Open local terminal"
+        } else {
+            "Connect SSH"
+        },
+    );
+    let launch_target = smoke.target.clone();
     start.set_sensitive(cfg!(windows));
     let stop = gtk::Button::with_label("Disconnect");
     stop.set_sensitive(false);
@@ -79,7 +88,7 @@ pub fn attach(
         {
             return;
         }
-        match Session::start() {
+        match Session::start_target(launch_target.clone()) {
             Ok(value) => {
                 *sessions.borrow_mut() = Some(value);
                 button.set_sensitive(false);
@@ -279,6 +288,9 @@ pub fn attach(
         sessions.borrow_mut().take(); // Signals stop without joining on GTK.
         gtk::glib::Propagation::Proceed
     });
+    if smoke.auto_start && !smoke.enabled {
+        start.emit_clicked();
+    }
     if smoke.enabled {
         let capture_ui = smoke.capture;
         let smoke_ok = smoke.result;
@@ -298,13 +310,29 @@ pub fn attach(
         ];
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         let mut phase = 0;
+        let mut capture_attempts = 0;
         let mut before_size = None;
         gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
             let (Some(target), Some(window)) = (target.upgrade(), window.upgrade()) else {
                 return gtk::glib::ControlFlow::Break;
             };
             if std::time::Instant::now() > deadline {
-                eprintln!("GUI live terminal timeout at phase {phase}");
+                eprintln!(
+                    "GUI live terminal timeout at phase {phase}; window={}x{}, before={before_size:?}, current={:?}",
+                    window.width(),
+                    window.height(),
+                    sessions
+                        .borrow()
+                        .as_ref()
+                        .and_then(|s| s.snapshot(0))
+                        .map(|s| s.screen.size())
+                );
+                if capture_ui {
+                    let _ = crate::capture::window(
+                        &window,
+                        std::path::Path::new("dist/windows-probe/terminal-failure.png"),
+                    );
+                }
                 if let Some(session) = sessions.borrow().as_ref() {
                     session.close();
                 }
@@ -341,6 +369,20 @@ pub fn attach(
                         .as_ref()
                         .and_then(|s| s.snapshot(0))
                         .map(|s| s.screen.size());
+                    eprintln!(
+                        "GUI resize request: window={}x{}, grid={before_size:?}",
+                        window.width(),
+                        window.height()
+                    );
+                    #[cfg(windows)]
+                    if let Err(error) = crate::capture::resize_own_probe_window(540, 680) {
+                        eprintln!("{error}");
+                        if let Some(app) = window.application() {
+                            app.quit();
+                        }
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    #[cfg(not(windows))]
                     window.set_default_size(540, 680);
                     phase = 2;
                 }
@@ -377,6 +419,12 @@ pub fn attach(
                                 std::path::Path::new("dist/windows-probe/terminal-live.png"),
                             )
                         {
+                            // A snapshot taken before the first frame is rendered is empty on
+                            // slow runners: retry on the next tick before failing.
+                            capture_attempts += 1;
+                            if capture_attempts < 30 && std::time::Instant::now() < deadline {
+                                return gtk::glib::ControlFlow::Continue;
+                            }
                             eprintln!("{error}");
                             if let Some(session) = sessions.borrow().as_ref() {
                                 session.close();

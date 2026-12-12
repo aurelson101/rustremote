@@ -19,6 +19,30 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Distribution GitHub via le tag [macos-v0.9.3-preview](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.3-preview) (0.9.2 précédente : macos-v0.9.2-preview).
 
+## Port Windows actif — WIN-02/03 PARTIAL
+
+Modèles partagés extraits ; backends Windows ACL/DPAPI et Credential Manager
+validés sur Server2022 x64 et Windows11 Enterprise ARM64 (binaire x64 émulé).
+[CI43728388282 réussie](https://github.com/aurelson101/rustremote/actions/runs/43728388282),
+source10de7c6 : 7 tests communs,8 tests prototype et essais natifs stockage/coffre,
+ConPTY et interface redimensionnée. Pilote de resize natif propriétaire du PID ;
+ancien échec sur changement de taille par défaut GTK documenté dans MEMORY.md.
+La qualification concerne ces composants, pas une application Windows complète.
+GUI profils raccordée dans le prototype : CRUD, domaines, dossiers, coffre et
+import/export, sauvegarde hors GTK et bouton Enregistrer hors défilement.
+[CI43731588185 PASS](https://github.com/aurelson101/rustremote/actions/runs/43731588185)
+sur source26702dc : interface/coffre réels Server2022 x64 et Windows11 ARM64 avec
+binaire x64 émulé,12 tests prototype/service et parcours GUI temporaire. Sélecteurs
+natifs de fichiers/clic physique non pilotés. Prochaine tâche :WIN-04 SSH/SFTP.
+SSH Windows (profils Apple inclus) raccordé à ConPTY et au coffre ;
+[CI43822234477 PASS](https://github.com/aurelson101/rustremote/actions/runs/43822234477)
+sur source6de7344 : Server2022 x64 et Windows11 ARM64 avec binaire x64 émulé,
+mot de passe/coffre, clé chiffrée Unicode/espaces, UTF8, resize, annulation et refus
+mauvais secret/hôte inconnu/modifié. Pair SSH Apple simulé, pas de Mac réel.
+Config personnalisée/ProxyJump refusés ; agent et clic physique restent à qualifier.
+SFTP/RDP, Apple graphique et MSI restent à intégrer et qualifier.
+Windows11 x64 matériel, périphériques, DPI/IME et endurance restent non qualifiés.
+
 ## Campagne 15 contrôles / 10 améliorations — 2026-11-15
 
 Dix améliorations livrées dans le code (cinq Linux, cinq prototype Windows), avec
@@ -93,10 +117,10 @@ Les interfaces/protocoles Linux fonctionnels sont conservés.
 |---|---|---|---|---|---|
 | 0 | GTK-FOCUS | P0 | — | DONE | Focus libéré avant désactivation des champs ; test GTK4.8 avec fatal-warnings et rejeu GUI sans GtkText focus-out. |
 | 1 | WIN-01 : preuves GUI/terminal | P0 | GTK-FOCUS | PARTIAL | Sur Windows réel/VM dédiée : fenêtre GTK4 Rust empaquetable et prototype terminal ConPTY avec affichage ANSI/UTF-8, saisie, resize et arrêt propre, I/O hors GTK et tampons bornés. Choisir le rendu après ce PoC ; ConPTY ne fournit pas le widget graphique. |
-| 2 | WIN-02 : compilation et frontière OS | P0 | WIN-01 | En cours (CI Linux/macOS/sonde Windows verte 2026-11-28 ; crate principal non compilable sous Windows) | Build Windows natif reproductible et job CI ; isoler dépendances VTE/Linux, chemins /usr/bin, sockets Unix, pidfd, permissions/flock. Modèles et tests communs compilent sur Linux/Windows ; pas de cfg dispersés dans les protocoles. |
-| 3 | WIN-03 : stockage et secrets | P0 | WIN-02 | TODO | Dossier de configuration Windows, fichiers atomiques/ACL privées/verrou interprocessus, coffre Windows Credential Manager ou backend keyring Windows validé. Conservation du chiffrement optionnel, export sans secrets, aucune clé/mot de passe dans argv ou logs. |
-| 4 | WIN-04 : SSH/SFTP natifs | P0 | WIN-03 | TODO | Terminal Windows via ConPTY et OpenSSH Windows ; routage/askpass/agent à adapter explicitement. SFTP libssh2 portable, chemins Windows/UNC/Unicode, transferts, collisions, édition, annulation, file persistante. known_hosts strict et refus des clés modifiées testés sur labo isolé. |
-| 5 | WIN-05 : RDP Windows | P1 | WIN-03 | TODO | Client système mstsc via profils .rdp, domaine/NLA/certificat, taille/moniteurs, son et redirections opt-in. Prompt natif/coffre pour les secrets ; jamais de mot de passe en ligne de commande. Clipboard texte/fichiers/dossiers et déconnexion vérifiés en labo Windows autorisé. |
+| 2 | WIN-02 : compilation et frontière OS | P0 | WIN-01 | PARTIAL (modèles partagés `crates/core` compilés sous Windows ; crate GTK/VTE principal limité à Linux/macOS) | Build Windows natif reproductible et job CI ; isoler dépendances VTE/Linux, chemins /usr/bin, sockets Unix, pidfd, permissions/flock. Modèles et tests communs compilent sur Linux/Windows ; pas de cfg dispersés dans les protocoles. |
+| 3 | WIN-03 : stockage et secrets | P0 | WIN-02 | PARTIAL | Dossier de configuration Windows, fichiers atomiques/ACL privées/verrou interprocessus, coffre Windows Credential Manager ou backend keyring Windows validé. Conservation du chiffrement optionnel, export sans secrets, aucune clé/mot de passe dans argv ou logs. |
+| 4 | WIN-04 : SSH/SFTP natifs | P0 | WIN-03 | PARTIAL | Terminal Windows via ConPTY et OpenSSH Windows ; routage/askpass/agent à adapter explicitement. SFTP libssh2 portable, chemins Windows/UNC/Unicode, transferts, collisions, édition, annulation, file persistante. known_hosts strict et refus des clés modifiées testés sur labo isolé. |
+| 5 | WIN-05 : RDP Windows | P1 | WIN-03 | PARTIAL | Client système mstsc via profils .rdp, domaine/NLA/certificat, taille/moniteurs, son et redirections opt-in. Prompt natif/coffre pour les secrets ; jamais de mot de passe en ligne de commande. Clipboard texte/fichiers/dossiers et déconnexion vérifiés en labo Windows autorisé. |
 | 6 | WIN-06 : ergonomie et outils | P1 | WIN-04, WIN-05 | TODO | Dossiers/profils/import-export, glisser-déposer, copier-coller, DPI125–200%, tests UI Automation Windows (AT-SPI reste Linux), multi-écrans et commandes ping/tracert adaptés ; résolution de noms Windows sans getent. Linux reste couvert par les tests. |
 | 7 | WIN-07 : paquet et qualification | P1 | WIN-06 | TODO | ZIP de test autonome puis MSI en priorité : runtime GTK/DLL, icônes, installation compte standard, mise à jour/désinstallation, GUID UpgradeCode stable et ProductCode/version corrects ; profils préservés. Profil utilisateur et secrets préservés à la mise à jour. |
 | 8 | WIN-08 : distribution/signature | P1 | WIN-07 | TODO | Après MSI validé : manifeste WinGet avec URL immuable/SHA256 du MSI réel, installation silencieuse et désinstallation testées ; aucune soumission de manifeste fictif. MSIX/Store et signature viennent ensuite. SignPath soumis à admission et provenance CI/approbation manuelle/MFA. Aucun certificat ni compte fictif, aucune garantie d'absence de faux positifs. |
@@ -484,3 +508,118 @@ et intégration des profils restent à faire. Le test passe avec stdout du paren
 redirigé : STARTF_USESTDHANDLES + handles nuls évitent son détournement hors PTY.
 Preuves dans validation/windows-probe.json ; pas de validation complète Windows11,
 DPI, AD ou matériel. La0.9.2 Linux est publiée avec quatre assets vérifiés.
+
+## Nettoyage distribution Linux — 2026-11-15 — DONE
+
+Anciens tags v0.5.0 à v0.9.1 supprimés sur GitHub après sauvegarde Git bundle
+vérifiée. Seuls le tag et la release v0.9.2 sont conservés ; les quatre assets
+sont inchangés. Vérifications Git/API et chemin de restauration dans MEMORY.md.
+
+## Isolation des portails GTK de laboratoire — 2026-11-16 — DONE
+
+Portail GTK explicitement choisi dans la configuration temporaire Xvfb/D-Bus ;
+activation synchronisée et warnings bloquants réservés à l’application. Parcours
+GUI SSH/SFTP complet PASS sans nouveau rapport de crash. Anciennes alertes15nov
+archivées privément ; portails GNOME personnels fonctionnels, sans sudo ni restart.
+La cause du SIGABRT ancien reste inconnue. Preuves et reprise dans MEMORY.md.
+
+## WIN-04 SFTP — PARTIAL 2026-11-16
+Backend Linux partagé avec une frontière fichiers Windows et laboratoire réel
+loopback (transferts binaires/dossiers Unicode, édition/conflit, permissions,
+annulation et refus des liens/collisions). Fixture Python PASS ; qualification
+native Windows et interface graphique SFTP restent à terminer. Aucun MSI publié.
+
+WIN-04 SFTP progrès : transport natif Server2022 PASS (5scénarios,
+run43830077411). Édition Linux/Windows corrigée avec extension POSIX atomique
+explicitement négociée ; simulateur standard renforcé et tests Linux réseau/GUI
+PASS. Navigateur Windows implémenté ; parcours réseau GUI termine sans critical
+IME après focus-out explicite. Capture de frame encore en validation, qualification
+Windows11 ARM à rejouer ; état PARTIAL, pas de MSI. Références dans MEMORY.md.
+
+## WIN-05 — adaptateur mstsc et options — PARTIAL
+Prototype : fichier .rdp UTF16 privé, client système sans shell, domaine,
+résolution fixe/auto/scaling, audio/micro/imprimantes/moniteurs configurables et
+sauvegardés. Authentification certificat stricte ; pins non pris en charge refusés.
+Clipboard mstsc nécessite opt-in texte+fichiers, aucune conversion silencieuse
+du profil texte seul. Pas de redirection générale des lecteurs. Mot de passe
+demandé par Windows : réutilisation automatique du secret du profil non intégrée.
+Deux tests et parcours GUI des options (persist/export/import) PASS sur Linux ;
+CLI Windows sans réseau ajouté en CI. Session RDP native, clipboard/fichiers/
+dossiers, authentification AD et périphériques non qualifiés. SFTP final reste
+en file GitHub sans runner ; aucun MSI, Apple/VNC Windows encore ouvert.
+
+Preuve native bcfcff1 : run43852937335 SUCCESS Server2022 x64 +Win11 ARM64/x64
+émulé ; SSH/SFTP CLI et GUI (transferts/édition/annulation) PASS, stockage/coffre
+PASS. Configuration privée .rdp et persistance GUI des options PASS ; pas de
+session RDP ni de validation du clipboard/périphériques. WIN-04 conserve ses
+limites queue/reprise GUI ; WIN-05 reste PARTIAL avant Apple/VNC et MSI.
+
+WIN-05 incrément password : lecture du coffre et injection chiffrée DPAPI dans
+le fichier temporaire mstsc, sans écraser le coffre Windows TERMSRV. Tests
+natifs étendus en cours ; ne pas qualifier l’authentification mstsc par le seul
+roundtrip DPAPI. Domaine/compte/port restent liés au secret du profil.
+
+Password du profil viaDPAPI : run43859093575 SUCCESS sur les deux plateformes
+Windows (Win11ARM x64émulé). Encodage/chiffrement/coffre/scope/ACL/nettoyage
+validés. Chargement dans mstsc /edit en qualification séparée ; session RDP et
+presse-papiers restent non qualifiés, Apple/VNC et MSI non livrés.
+
+mstsc /edit : PASS Server2022 et Win11ARM/x64émulé, sources/runs dansMEMORY.
+Labo CredSSP/TLS natif en préparation : simulation sur127.0.0.1 et compte fictif,
+certificat de test temporaire uniquement sur CI éphémère, sans bureau Windows
+ni compte système. Fixture Python locale PASS ; authentification native en attente.
+
+WIN-05 toujours PARTIAL : runs43874095141 et43874979151 échouent avant tout TCP
+RDP surServer2022. DisablePasswordSaving absent ; fenêtre client présente mais
+dialogue bloquant non identifié. Codec DPAPI et éditeur ne prouvent pas le login.
+Diagnostic sans valeurs/champs secrets, popup uniquement si lié à une fenêtre
+mstsc possédée. Watchdog du processus labo borné pour laisser nettoyer le certificat.
+CI continue désormais SSH/SFTP/GUI après échec NLA, puis garde finale en échec :
+ne pas publier de MSI qualifié sur la seule réussite des autres protocoles.
+
+Run43875877350/cc974eb Server2022 : SSH/SFTP CLI+GUI, coffre, ConPTY et profils
+PASS ; NLA natif toujours FAIL avant TCP. Garde finale vérifiée en échec malgré
+la poursuite des autres étapes. Prochain incrément : identifier le blocage natif
+avant connexion, puis valider CredSSP et bureau/clipboard avant MSI. Aucun nouveau
+tag/release ; qualification Win11ARM de ces changements reste à effectuer.
+
+2026-11-17 : blocage avantTCP localisé au consentement initial d’ouverture des
+fichiers RDP (titre+label+case reconnus, capture du seul dialogue vérifiée).
+Ce n’était pas encore une tentative d’authentification. Contrôleur RDP clarifié ;
+laboratoire CI autorisé à confirmer uniquement cette introduction et le fichier
+127.0.0.1:port exact sans redirection, jamais une alerteTLS ni une saisiepassword.
+WIN-05 reste PARTIAL jusqu’à preuve CredSSP native ; aucune qualification MSI.
+
+Dernière preuve : run44034020953/824886b Server2022, consentement initial et
+éditeur PASS ; négociation RDP et handshake TLS atteints, puis ConnectionResetError
+en phase CredSSP. Le blocage avantTCP est levé dans le labo. Authentification
+toujours FAIL/non qualifiée, garde finale CI rouge. SSH/SFTP CLI+GUI, coffre,
+ConPTY et GUI profils PASS dans ce même run. Prochaine tâche : localiser la
+réinitialisation CredSSP (échanges/politique certificat/auth), sans affaiblir TLS,
+puis seulement bureau/clipboard, Win11 et MSI. Aucun MSI ou tag publié.
+
+WIN-05 — source7b9a47c/run44042855654 Server2022 : NTLM du profil aboutit,
+CredSSP6 s’arrête après la réponse de preuve de clé publique (reset, E_FAIL).
+Contrôle natif NTLM SSPI dans framing Python PASS, compte/password fictifs
+délégués ; ce contrôle n’est pas le moteur CredSSP complet de mstsc.
+Défaut de certificat du labo corrigé : CRL signée viaHTTP127.0.0.1, chaîne et
+révocation Windows PASS dans les deux contextes sans contournement. SSH/SFTP,
+coffre, ConPTY et GUI réussissent. Sur Windows 11 ARM, le run 44044779746 a
+validé SSPI et X509. Le test mstsc s’est arrêté avant TCP sur le consentement
+initial. Le run 44889538009 confirme la correction du dialogue, puis reproduit
+le reset de `mstsc` à l’échange de clé publique CredSSP v6 observé sur Server 2022.
+TLS 1.2, la révocation X509 et NTLM réussissent sur les deux plateformes.
+MSI, bureau et presse-papiers restent à qualifier.
+
+Le laboratoire Linux a confirmé NLA et l’affichage du bureau. CLIPRDR valide quatre cas de copie client vers serveur et le texte serveur vers client. La copie dans l’autre sens et l’intégrité du texte Unicode restent à corriger sur les trajets en échec. WIN-05 reste partiel avec le reset CredSSP de mstsc. Publication du MSI après validation de ces parcours sur Windows.
+
+CLIPRDR est désormais testé sur les huit parcours de fichiers et dossiers sans arrêt au premier échec de contenu. Les quatre transferts FreeRDP 3.32.2 vers GNOME passent et les quatre inverses échouent. Le run Windows 44891011783 confirme le même arrêt CredSSP après NTLM. La qualification Windows reste ouverte.
+
+Le laboratoire CLIPRDR conserve la version FreeRDP dans son rapport et accepte `--client` pour comparer un client de test dans le namespace privé. La pile locale Ubuntu 26.04 fournit FreeRDP 3.32.2 et GNOME Remote Desktop 50.2. Les défauts de texte et de transferts inverses y ont été reproduits. La qualification exige de vérifier les deux directions avec une pile corrigée.
+
+Le run 44893353352 confirme la négociation HYBRID_EX et l’autorisation anticipée dans le contrôle SSPI. mstsc négocie le même mode et réinitialise toujours la connexion pendant la preuve de clé publique. WIN-05 reste partiel. La prochaine comparaison doit utiliser un serveur RDP de référence dans un laboratoire isolé pour distinguer le comportement propre au simulateur de celui du lanceur Windows.
+
+Le run 44894110535 construit et vérifie le MSI Windows Preview x64 0.1.0 sur Server 2022 (installation, démarrage et désinstallation). L’artefact CI et son SHA-256 sont disponibles. SSH réussit avec mot de passe ou clé chiffrée et refuse les cas négatifs testés. RDP échoue toujours après NTLM. Publication en release et qualification RDP Windows restent ouvertes.
+
+Le prototype Windows propose désormais un client FreeRDP à côté de mstsc. Il utilise les options du profil et son mot de passe enregistré. La CI 44895936220 construit le MSI et vérifie le lancement de l’exécutable FreeRDP livré. Une connexion RDP complète de ce client et le presse-papiers restent à qualifier.
+Le MSI avec client FreeRDP a passé l’installation, le chargement du client et la désinstallation sur Server 2022. La connexion réelle depuis le profil FreeRDP doit être testée avant qualification.
