@@ -116,6 +116,10 @@ if [[ -z ${FAKEROOTKEY:-} ]]; then
         apt-get -o APT::Sandbox::User=root download fakeroot libfakeroot
         for archive in /build/fakeroot_*.deb /build/libfakeroot_*.deb; do dpkg-deb -x "$archive" /; done
     fi
+    # Only uid/gid 0 are mapped in the namespace: a real chown to another group
+    # (e.g. root:staff in fontconfig-config) fails with EINVAL, which fakeroot
+    # does not swallow. Record ownership in fakeroot without touching the disk.
+    export FAKEROOTDONTTRYCHOWN=1
     exec /usr/bin/fakeroot-sysv -- /bin/bash /build/run.sh
 fi
 # No system bus activation or setgid helper is needed in a compiler rootfs.
