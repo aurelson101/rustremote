@@ -324,8 +324,10 @@ fn password_fixture(mut profile: SessionProfile) -> Result<(), String> {
         return Err("Plaintext password written to RDP file".into());
     }
     let units = bytes
-        .chunks_exact(2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
         .collect::<Vec<_>>();
     let document = Zeroizing::new(String::from_utf16(&units).map_err(|_| "Invalid RDP UTF16")?);
     let cipher = document
@@ -515,60 +517,6 @@ fn edit_fixture(
     }
     Err("Native RDP settings did not load the private profile".into())
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn profile() -> SessionProfile {
-        serde_json::from_value(serde_json::json!({"name":"RDP lab","host":"::1","port":3389,"username":"user@realm.example","favorite":false,"options":{"protocol":"Rdp","domain":"LAB","width":1280,"height":720,"fullscreen":false,"clipboard":false,"clipboard_files":false}})).unwrap()
-    }
-    #[test]
-    fn configuration_is_strict_and_does_not_expose_credentials() {
-        let mut p = profile();
-        let text = configuration(&p).unwrap();
-        assert!(text.contains("full address:s:[::1]:3389\r\n"));
-        assert!(text.contains("authentication level:i:1\r\n"));
-        assert!(text.contains("redirectclipboard:i:0"));
-        assert!(!text.contains("password"));
-        assert!(!text.contains("TERMSRV"));
-        p.username = "user\r\nauthentication level:i:0".into();
-        assert!(configuration(&p).is_err());
-    }
-    #[test]
-    fn options_require_explicit_redirection_and_supported_trust() {
-        let mut p = profile();
-        if let ProtocolOptions::Rdp {
-            clipboard,
-            clipboard_files,
-            settings,
-            ..
-        } = &mut p.options
-        {
-            *clipboard = true;
-            assert!(!*clipboard_files);
-            settings.multi_monitor = true;
-            settings.monitors = vec![0, 1];
-            settings.printers = true;
-            settings.audio_mode = 0;
-        }
-        assert!(configuration(&p).is_err());
-        if let ProtocolOptions::Rdp {
-            clipboard_files, ..
-        } = &mut p.options
-        {
-            *clipboard_files = true;
-        }
-        let text = configuration(&p).unwrap();
-        assert!(text.contains("selectedmonitors:s:0,1"));
-        assert!(text.contains("redirectprinters:i:1"));
-        assert!(text.contains("audiomode:i:0"));
-        if let ProtocolOptions::Rdp { settings, .. } = &mut p.options {
-            settings.certificate_sha256 = Some("a".repeat(64));
-        }
-        assert!(configuration(&p).is_err());
-        p.simulation = true;
-        assert!(configuration(&p).is_err());
-    }
-}
 
 /// Ephemeral native-client lab: only a fixed fake account and literal loopback peer.
 #[cfg(windows)]
@@ -691,4 +639,59 @@ pub fn nla_lab(use_freerdp: bool) -> Result<String, String> {
     worker.join().map_err(|_| "RDP lab worker interrupted")??;
     outcome?;
     Ok("WINDOWS_RDP_NLA_CLIENT_STOPPED: peer outcome must be verified by the simulator; no desktop session qualified".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn profile() -> SessionProfile {
+        serde_json::from_value(serde_json::json!({"name":"RDP lab","host":"::1","port":3389,"username":"user@realm.example","favorite":false,"options":{"protocol":"Rdp","domain":"LAB","width":1280,"height":720,"fullscreen":false,"clipboard":false,"clipboard_files":false}})).unwrap()
+    }
+    #[test]
+    fn configuration_is_strict_and_does_not_expose_credentials() {
+        let mut p = profile();
+        let text = configuration(&p).unwrap();
+        assert!(text.contains("full address:s:[::1]:3389\r\n"));
+        assert!(text.contains("authentication level:i:1\r\n"));
+        assert!(text.contains("redirectclipboard:i:0"));
+        assert!(!text.contains("password"));
+        assert!(!text.contains("TERMSRV"));
+        p.username = "user\r\nauthentication level:i:0".into();
+        assert!(configuration(&p).is_err());
+    }
+    #[test]
+    fn options_require_explicit_redirection_and_supported_trust() {
+        let mut p = profile();
+        if let ProtocolOptions::Rdp {
+            clipboard,
+            clipboard_files,
+            settings,
+            ..
+        } = &mut p.options
+        {
+            *clipboard = true;
+            assert!(!*clipboard_files);
+            settings.multi_monitor = true;
+            settings.monitors = vec![0, 1];
+            settings.printers = true;
+            settings.audio_mode = 0;
+        }
+        assert!(configuration(&p).is_err());
+        if let ProtocolOptions::Rdp {
+            clipboard_files, ..
+        } = &mut p.options
+        {
+            *clipboard_files = true;
+        }
+        let text = configuration(&p).unwrap();
+        assert!(text.contains("selectedmonitors:s:0,1"));
+        assert!(text.contains("redirectprinters:i:1"));
+        assert!(text.contains("audiomode:i:0"));
+        if let ProtocolOptions::Rdp { settings, .. } = &mut p.options {
+            settings.certificate_sha256 = Some("a".repeat(64));
+        }
+        assert!(configuration(&p).is_err());
+        p.simulation = true;
+        assert!(configuration(&p).is_err());
+    }
 }

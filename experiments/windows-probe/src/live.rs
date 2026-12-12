@@ -178,14 +178,14 @@ pub fn self_test() -> Result<String, String> {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut exited = false;
         while Instant::now() < deadline {
-            if let Some(snapshot) = session.snapshot(0) {
-                if !snapshot.running {
-                    if snapshot.status != "Local terminal exited (0)" {
-                        return Err(snapshot.status);
-                    }
-                    exited = true;
-                    break;
+            if let Some(snapshot) = session.snapshot(0)
+                && !snapshot.running
+            {
+                if snapshot.status != "Local terminal exited (0)" {
+                    return Err(snapshot.status);
                 }
+                exited = true;
+                break;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -197,13 +197,13 @@ pub fn self_test() -> Result<String, String> {
         cancelled.close();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if let Some(snapshot) = cancelled.snapshot(0) {
-                if !snapshot.running {
-                    if snapshot.status != "Local terminal stopped" {
-                        return Err(snapshot.status);
-                    }
-                    return Ok("LIVE_CONPTY_OK: streaming ANSI/UTF-8, input, resize, exit0, cancellation, private job lifecycle".into());
+            if let Some(snapshot) = cancelled.snapshot(0)
+                && !snapshot.running
+            {
+                if snapshot.status != "Local terminal stopped" {
+                    return Err(snapshot.status);
                 }
+                return Ok("LIVE_CONPTY_OK: streaming ANSI/UTF-8, input, resize, exit0, cancellation, private job lifecycle".into());
             }
             std::thread::sleep(Duration::from_millis(20));
         }
