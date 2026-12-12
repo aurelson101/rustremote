@@ -24,13 +24,14 @@ function New-Msi($ver, $name) {
 }
 $msi = New-Msi $version "RustRemote-Windows-Preview-$version-x64.msi"
 $baseMsi = Join-Path $env:RUNNER_TEMP "RustRemote-Windows-Preview-$baseVersion-x64.msi"
-Invoke-WebRequest -Uri $baseUrl -OutFile $baseMsi
+Invoke-WebRequest -Uri $baseUrl -OutFile $baseMsi -TimeoutSec 120
 if ((Get-FileHash -Algorithm SHA256 $baseMsi).Hash.ToLowerInvariant() -ne $baseSha256) {
     throw "Published $baseVersion MSI SHA-256 mismatch"
 }
 
-function Invoke-Bounded($path, $arguments, $seconds = 120) {
-    $process = Start-Process $path -ArgumentList $arguments -PassThru
+function Invoke-Bounded($path, $arguments, $seconds = 120, $stdout = $null) {
+    $redirect = if ($stdout) { @{ RedirectStandardOutput = $stdout } } else { @{} }
+    $process = Start-Process $path -ArgumentList $arguments -PassThru @redirect
     if (-not $process.WaitForExit($seconds * 1000)) {
         Stop-Process -Id $process.Id -Force
         throw "$([IO.Path]::GetFileName($path)) did not finish within $seconds seconds"
@@ -81,7 +82,10 @@ try {
     if (-not (Test-Path $exe)) { throw 'Upgrade removed the application' }
     $process = Invoke-Bounded $exe '--smoke-ui'
     if ($process.ExitCode -ne 0) { throw "Upgraded application exited with $($process.ExitCode)" }
-    $reported = (& $exe --version | Out-String).Trim()
+    $versionOut = Join-Path $env:RUNNER_TEMP 'rustremote-version.txt'
+    $process = Invoke-Bounded $exe '--version' 30 $versionOut
+    if ($process.ExitCode -ne 0) { throw "--version exited with $($process.ExitCode)" }
+    $reported = (Get-Content -Raw $versionOut).Trim()
     if ($reported -ne "RustRemote Windows Preview $packageVersion") { throw "Installed executable reports '$reported'" }
     foreach ($notice in @('LICENSE', 'NOTICE', 'share/licenses/rust-crates/RUST-CRATES.txt')) {
         if (-not (Test-Path (Join-Path $installed $notice))) { throw "Installed package lacks $notice" }
