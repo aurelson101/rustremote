@@ -285,7 +285,14 @@ mod lock_tests {
         let lock = lock_directory(temp.path()).unwrap();
         assert!(lock_directory(temp.path()).is_err());
         drop(lock);
-        drop(lock_directory(temp.path()).unwrap());
+        // flock belongs to the open file description: a child forked by a parallel
+        // test can briefly hold a copy of the descriptor until its exec closes it.
+        let relock = (0..50).find_map(|_| {
+            lock_directory(temp.path())
+                .inspect_err(|_| std::thread::sleep(std::time::Duration::from_millis(20)))
+                .ok()
+        });
+        drop(relock.expect("lock released after drop"));
         let alias = temp.path().join("alias");
         std::os::unix::fs::symlink(temp.path(), &alias).unwrap();
         assert!(lock_directory(&alias).is_err());
