@@ -19,6 +19,17 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Distribution GitHub via le tag [macos-v0.9.3-preview](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.3-preview) (0.9.2 précédente : macos-v0.9.2-preview).
 
+## Version 0.9.4 des trois paquets — 2026-12-13 — PARTIAL (CI verte, non publiée)
+
+Une seule version 0.9.4 (contrôle `scripts/package-version.py --check`) pour
+l'AppImage Linux, le paquet macOS et le MSI Windows Preview, construits et vérifiés
+par le workflow `Packages` (run 49067530032) et la CI (run 49067528875) sur `bb0a989`.
+Le MSI est testé en mise à jour depuis le 0.1.1 publié. Licences de toutes les crates
+embarquées dans chaque paquet. `cargo audit` sans vulnérabilité. Le paquet macOS CI
+exige macOS ≥ 15.0. Aucune release publiée : publication sur décision de l'utilisateur.
+Restent : exe Windows en sous-système console et conservation des options
+raccourci/PATH lors d'une mise à jour MSI.
+
 ## Port Windows actif — WIN-02/03 PARTIAL
 
 Modèles partagés extraits ; backends Windows ACL/DPAPI et Credential Manager
