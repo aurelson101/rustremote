@@ -188,6 +188,8 @@ jobs:
           python scripts/stage-windows-msi.py "$(cygpath -m /ucrt64)" experiments/windows-probe/target/release/rustremote-windows-probe.exe dist/msi-stage
       - name: Build and verify Windows preview MSI
         if: matrix.runner == 'windows-2022'
+        # Normally under a minute; a step timeout keeps the log, a job timeout does not.
+        timeout-minutes: 10
         shell: pwsh
         run: ./packaging/windows/test-preview-msi.ps1
       - name: Upload tested Windows preview MSI
