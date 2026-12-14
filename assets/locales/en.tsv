@@ -551,3 +551,34 @@ Adapter l’image sans changer la résolution	Scale the image without changing r
 Reconnexion RDP après une coupure (3 essais)	Reconnect after transport loss (3 attempts)
 Pour déplacer ou redimensionner la fenêtre sans renégocier la résolution distante, choisissez Adapter l’image. Le choix d’un écran démarre la session en plein écran.	Choose Scale to move or resize without renegotiating remote resolution. Selecting a display starts the session in full screen.
 Connexion annulée par le client RDP (145)	Connection cancelled by the RDP client (145)
+Copie mesurée entre ce poste et le dossier RDP partagé.	Measured copies between this device and the shared RDP folder.
+Copier un fichier vers le partage…	Copy a file to the share…
+Récupérer un fichier du partage…	Copy a file from the share…
+Enregistrer la copie locale	Save local copy
+Réessayer la copie	Retry copy
+Annuler la copie	Cancel copy
+Préparation de la copie…	Preparing copy…
+Finalisation de la copie…	Finishing copy…
+Copie en cours…	Copying…
+Fichier copié.	File copied.
+Copie annulée.	Copy cancelled.
+Copie interrompue.	Copy interrupted.
+Choisissez un dossier local absolu.	Choose an absolute local folder.
+Dossier inaccessible ou lien symbolique refusé.	Folder inaccessible or symbolic link refused.
+Impossible de vérifier la destination.	Cannot inspect the destination.
+Nom de fichier incompatible avec le partage RDP.	File name is incompatible with RDP sharing.
+Dossier partagé invalide.	Invalid shared folder.
+Destination invalide.	Invalid destination.
+Source invalide.	Invalid source.
+Sélectionnez un fichier dans le partage et une destination hors du partage.	Select a file within the share and a destination outside the share.
+Un fichier existe déjà à la destination. Aucun écrasement.	A file already exists at the destination. It was preserved.
+Sélectionnez un fichier ordinaire accessible, sans lien.	Select an accessible regular file without a symbolic link.
+Impossible d’inspecter le fichier source.	Cannot inspect the source file.
+Le dossier source a changé pendant la copie.	The source folder changed during copying.
+Impossible de préparer un fichier temporaire privé.	Cannot prepare private temporary storage.
+Impossible de créer le fichier temporaire.	Cannot create the temporary file.
+Erreur de lecture du fichier source.	Cannot read the source file.
+Le fichier source a changé pendant la copie.	The source file changed during copying.
+Échec d’écriture. Vérifiez l’espace disque et les permissions.	Write failed. Check free disk space and permissions.
+Impossible de finaliser le fichier copié.	Cannot finalize the copied file.
+Le dossier de destination a changé pendant la copie.	The destination folder changed during copying.

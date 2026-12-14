@@ -1880,3 +1880,8 @@ Demande : vérifier, améliorer, déboguer et aligner les versions des trois paq
 
 - Stabilisation du suivi CLIPRDR avec parseur partagé, retour visible sur Windows, modes d’affichage FreeRDP, sélection d’écran, reprise bornée et ZIP macOS issus des incréments précédents. Évite la troncature des mots de passe RDP UTF-8 en validant la limite de FreeRDP sur les trois systèmes. Écarte les variables de journalisation externe et ne publie que des événements prédéfinis.
 - Commandes de vérification : cargo fmt/check/clippy/test workspace et format/clippy/test du manifeste Windows, plus cargo audit sur les deux verrous. Les contrôles natifs et les empreintes des trois paquets sont associés aux notes de préversion. Une session réelle et ses périphériques ne sont pas déclarés validés.
+
+### RustRemote 0.9.9 — 2026-12-14
+
+- Copie mesurée vers et depuis le dossier local RDP. Même interface et moteur sur Windows, macOS et Linux. Copie par blocs de 256 Kio, contrôle du fichier source, annulation, erreurs, nouvel essai. Publication atomique avec les primitives SFTP locales, sans écrasement et après synchronisation. Les octets affichés concernent la copie locale, jamais un transfert FreeRDP externe.
+- Format, check, clippy et 104 tests locaux réussis, trois ignorés. Test dans les deux sens, collision sans écrasement, annulation, rejet d’une source hors du partage. La demande prévoit le retrait des anciennes releases et des tags après vérification des nouveaux paquets, avec sauvegarde préalable. Résultats natifs liés aux notes GitHub.

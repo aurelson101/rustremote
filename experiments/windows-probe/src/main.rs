@@ -11,6 +11,10 @@ mod probe_output;
 mod profile_service;
 mod profile_ui;
 mod rdp;
+#[path = "../../../src/rdp_transfer.rs"]
+mod rdp_transfer;
+#[path = "../../../src/rdp_transfer_ui.rs"]
+mod rdp_transfer_ui;
 mod rdp_ui;
 #[allow(dead_code)]
 #[path = "../../../src/sftp.rs"]

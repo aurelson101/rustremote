@@ -290,6 +290,10 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
             shared.push("printers");
         }
         if let Some(path) = &settings.shared_directory {
+            body.append(&crate::rdp_transfer_ui::panel(
+                std::path::PathBuf::from(path),
+                transfer_text,
+            ));
             let label = gtk::Label::new(Some(&format!("Local folder (read/write): {path}")));
             label.set_wrap(true);
             label.set_selectable(true);
@@ -444,6 +448,15 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
         start.emit_clicked();
     }
     Ok(())
+}
+
+fn transfer_text(value: &str) -> String {
+    include_str!("../../../assets/locales/en.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find_map(|(fr, en)| (fr == value).then_some(en))
+        .unwrap_or(value)
+        .to_owned()
 }
 
 #[cfg(test)]

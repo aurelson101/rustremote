@@ -384,6 +384,10 @@ impl Controller {
         update(&client, &status);
         let mut monitor = None;
         if let Some(path) = client.shared_directory() {
+            body.append(&crate::rdp_transfer_ui::panel(
+                path.to_path_buf(),
+                crate::i18n::text,
+            ));
             let file = gtk::gio::File::for_path(path);
             let folder_status = gtk::Label::new(Some("Dossier partagé en attente d’activité."));
             folder_status.set_wrap(true);

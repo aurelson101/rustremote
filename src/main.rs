@@ -11,6 +11,8 @@ mod macos_bundle;
 mod preferences;
 mod profiles;
 mod rdp_log;
+mod rdp_transfer;
+mod rdp_transfer_ui;
 mod sftp;
 mod sftp_platform;
 mod sftp_replace;

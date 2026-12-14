@@ -19,6 +19,13 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
+## Préversion 0.9.9 — 2026-12-14
+
+Copie mesurée de fichiers individuels entre ce poste et le dossier RDP partagé.
+Les boutons de transfert couvrent les deux sens, avec octets copiés, annulation,
+nouvel essai et publication sans écrasement. Les copies lancées dans le client
+FreeRDP ou l’Explorateur conservent leurs propres indicateurs.
+
 ## Préversion 0.9.8 — 2026-12-14
 
 Suivi des demandes et erreurs de presse-papiers FreeRDP sur les trois systèmes.
