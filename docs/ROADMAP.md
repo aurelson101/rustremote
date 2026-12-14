@@ -19,12 +19,26 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
+## Préversion 0.9.8 — 2026-12-14
+
+Suivi des demandes et erreurs de presse-papiers FreeRDP sur les trois systèmes.
+Sélection d’écran RDP, redimensionnement local, reprise de transport facultative
+et conversion locale des paquets .app en ZIP. Les transferts et périphériques
+sur des serveurs réels restent à qualifier.
+
 ## Préversion 0.9.7 — 2026-12-14
 
 Commandes RDP, redimensionnement, capture du clavier, imprimantes et partage
 explicite d’un dossier local en lecture/écriture. La compatibilité des
 périphériques dépend du client FreeRDP et de la stratégie du serveur.
 Le dossier partagé n’est pas repris par les échanges de profils.
+Sur macOS et Linux, le panneau Transferts RDP distingue les demandes et
+refus CLIPRDR et signale l’activité à la racine du dossier partagé. Le
+transfert de bout en bout reste à tester avec le client réel.
+Le mode RDP Adapter l’image conserve la résolution distante. Sélection
+d’un écran FreeRDP et reprise transport facultative (trois essais). La
+fenêtre SSH intégrée peut passer en plein écran sur un moniteur choisi.
+VNC et Partage d’écran restent pilotés par leurs fenêtres externes.
 
 ## Import RDP et DMG 0.9.6 — 2026-12-14 — PARTIAL
 

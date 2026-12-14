@@ -128,6 +128,8 @@ pub struct RdpSettings {
     pub shared_directory: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub capture_keyboard: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_reconnect: bool,
     pub certificate_sha256: Option<String>,
 }
 impl Default for RdpSettings {
@@ -141,6 +143,7 @@ impl Default for RdpSettings {
             printers: false,
             shared_directory: None,
             capture_keyboard: false,
+            auto_reconnect: false,
             certificate_sha256: None,
         }
     }
@@ -157,7 +160,7 @@ impl RdpSettings {
                 .collect::<std::collections::HashSet<_>>()
                 .len()
                 != self.monitors.len()
-            || (!self.multi_monitor && !self.monitors.is_empty())
+            || (!self.multi_monitor && self.monitors.len() > 1)
         {
             return Err("Options d’affichage/audio RDP invalides.".into());
         }
@@ -351,20 +354,26 @@ impl SessionProfile {
         }
         if settings.multi_monitor {
             args.push("/multimon".into());
-            if !settings.monitors.is_empty() {
-                args.push(format!(
-                    "/monitors:{}",
-                    settings
-                        .monitors
-                        .iter()
-                        .map(u16::to_string)
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ));
-            }
         }
-        if *fullscreen || settings.multi_monitor {
+        if !settings.monitors.is_empty() {
+            args.push(format!(
+                "/monitors:{}",
+                settings
+                    .monitors
+                    .iter()
+                    .map(u16::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+        }
+        if *fullscreen || settings.multi_monitor || !settings.monitors.is_empty() {
             args.push("/f".into());
+        }
+        if settings.auto_reconnect {
+            args.push("+auto-reconnect".into());
+            args.push("/auto-reconnect-max-retries:3".into());
+        } else {
+            args.push("-auto-reconnect".into());
         }
         if settings.audio_mode == 0 {
             args.push("/sound".into());
@@ -1187,6 +1196,24 @@ mod advanced_options_tests {
         let args = profile.freerdp_arguments().unwrap();
         assert!(args.contains(&"/drive:RustRemote,/tmp/rr-share".into()));
         assert!(args.contains(&"-drives".into()));
+        assert!(args.contains(&"-auto-reconnect".into()));
+        if let ProtocolOptions::Rdp { settings, .. } = &mut profile.options {
+            settings.monitors = vec![1];
+            settings.size_mode = 2;
+            settings.auto_reconnect = true;
+        }
+        let args = profile.freerdp_arguments().unwrap();
+        for arg in [
+            "/monitors:1",
+            "/f",
+            "/smart-sizing",
+            "-dynamic-resolution",
+            "+auto-reconnect",
+            "/auto-reconnect-max-retries:3",
+        ] {
+            assert!(args.contains(&arg.into()), "{arg}");
+        }
+        assert!(!args.contains(&"/multimon".into()));
         data.profiles.push(profile);
         let merged = Workspace::default().merge(&data).unwrap();
         assert!(

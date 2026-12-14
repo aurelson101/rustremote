@@ -10,12 +10,12 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
 };
-fn verify_freerdp_three(binary: &str) -> Result<(), String> {
+fn freerdp_output(binary: &str, argument: &str) -> Result<String, String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut output = tempfile::tempfile().map_err(|_| "Vérification FreeRDP indisponible")?;
     let mut command = Command::new(binary);
     command
-        .arg("/version")
+        .arg(argument)
         .stdin(Stdio::null())
         .stdout(
             output
@@ -64,11 +64,70 @@ fn verify_freerdp_three(binary: &str) -> Result<(), String> {
         .take(8193)
         .read_to_string(&mut version)
         .map_err(|_| "Version FreeRDP invalide")?;
-    if !status.success() || !version.contains("FreeRDP version 3.") {
+    if !status.success() {
+        return Err("FreeRDP n’a pas répondu à la demande locale".into());
+    }
+    Ok(version)
+}
+
+fn verify_freerdp_three(binary: &str) -> Result<(), String> {
+    if !freerdp_output(binary, "/version")?.contains("FreeRDP version 3.") {
         return Err("FreeRDP 3 est requis pour cette connexion".into());
     }
     Ok(())
 }
+
+pub fn rdp_monitors() -> Result<Vec<(u16, String)>, String> {
+    let binary = crate::profiles::freerdp_binary();
+    let output = freerdp_output(binary, "/list:monitor")
+        .or_else(|_| freerdp_output(binary, "/monitor-list"))?;
+    let monitors: Vec<_> = output
+        .lines()
+        .filter_map(|line| {
+            let (_, tail) = line.split_once('[')?;
+            let (id, _) = tail.split_once(']')?;
+            let id = id.trim().parse::<u16>().ok().filter(|id| *id <= 15)?;
+            Some((
+                id,
+                line.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(160)
+                    .collect(),
+            ))
+        })
+        .take(16)
+        .collect();
+    if monitors.is_empty() {
+        return Err("FreeRDP n’a retourné aucun écran utilisable".into());
+    }
+    Ok(monitors)
+}
+pub use rustremote_core::rdp_clipboard::ClipboardEvent;
+use rustremote_core::rdp_clipboard::{self, clipboard_event};
+
+#[derive(Default)]
+struct ClipboardActivity {
+    events: std::sync::Mutex<Option<(u64, ClipboardEvent)>>,
+}
+
+impl ClipboardActivity {
+    fn record(&self, event: ClipboardEvent) {
+        if let Ok(mut last) = self.events.lock() {
+            if last.is_none_or(|(_, previous)| previous != event) {
+                crate::rdp_log::event(match event {
+                    ClipboardEvent::Ready => "clipboard_channel_ready",
+                    ClipboardEvent::CopyRequested => "clipboard_copy_requested",
+                    ClipboardEvent::FileRequested => "clipboard_file_requested",
+                    ClipboardEvent::Refused => "clipboard_transfer_refused",
+                });
+            }
+            let count = last.map_or(1, |(count, _)| count.saturating_add(1));
+            *last = Some((count, event));
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
 struct Inner {
@@ -79,19 +138,26 @@ struct Inner {
     alive: Arc<AtomicBool>,
     exit: Arc<AtomicI32>,
     nla_error: Arc<AtomicBool>,
+    clipboard: Option<Arc<ClipboardActivity>>,
+    shared_directory: Option<std::path::PathBuf>,
 }
 impl Client {
     pub fn spawn(profile: &SessionProfile, password: Secret) -> Result<Self, String> {
-        crate::credentials::validate_password(&password)?;
-        if !matches!(
-            profile.options,
-            crate::profiles::ProtocolOptions::Rdp { .. }
-        ) {
+        rdp_clipboard::validate_freerdp_password(&password)?;
+        let crate::profiles::ProtocolOptions::Rdp {
+            clipboard,
+            settings,
+            ..
+        } = &profile.options
+        else {
             return Err("Le client externe attend un profil RDP".into());
-        }
-        if let crate::profiles::ProtocolOptions::Rdp { settings, .. } = &profile.options {
-            settings.validate_shared_directory()?;
-        }
+        };
+        settings.validate_shared_directory()?;
+        let shared_directory = settings
+            .shared_directory
+            .as_deref()
+            .map(std::path::PathBuf::from);
+        let clipboard = clipboard.then(|| Arc::new(ClipboardActivity::default()));
         let (binary, args) = profile.command()?;
         crate::rdp_log::event("freerdp_start");
         if cfg!(target_os = "macos") || binary == "/usr/bin/xfreerdp" {
@@ -100,10 +166,17 @@ impl Client {
         let mut command = Command::new(binary);
         #[cfg(target_os = "macos")]
         command.args(["-sdl-connection-dialog", "+force-console-callbacks"]);
+        if clipboard.is_some() {
+            command.arg(rdp_clipboard::LOG_FILTER);
+        }
         command
             .args(args)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(if clipboard.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stderr(Stdio::piped());
         for key in [
             "LD_LIBRARY_PATH",
@@ -115,6 +188,11 @@ impl Client {
             "GIO_MODULE_DIR",
             "GTK_PATH",
             "SSLKEYLOGFILE",
+            "WLOG_FILTER",
+            "WLOG_LEVEL",
+            "WLOG_APPENDER",
+            "WLOG_FILEAPPENDER_OUTPUT_FILE_PATH",
+            "WLOG_FILEAPPENDER_OUTPUT_FILE_NAME",
             "SSH_ASKPASS",
             "SSH_ASKPASS_REQUIRE",
             "RUSTREMOTE_ASKPASS_SOCKET",
@@ -128,8 +206,19 @@ impl Client {
         })?;
         let (diagnostic, received) = std::sync::mpsc::sync_channel(1);
         if let Some(stderr) = child.stderr.take() {
+            let clipboard = clipboard.clone();
             std::thread::spawn(move || {
-                let _ = diagnostic.send(has_nla_error(stderr, crate::rdp_log::event));
+                let saw_nla = read_client_log(stderr, crate::rdp_log::event, |event| {
+                    if let Some(clipboard) = &clipboard {
+                        clipboard.record(event);
+                    }
+                });
+                let _ = diagnostic.send(saw_nla);
+            });
+        }
+        if let (Some(stdout), Some(clipboard)) = (child.stdout.take(), clipboard.clone()) {
+            std::thread::spawn(move || {
+                read_client_log(stdout, |_| {}, |event| clipboard.record(event));
             });
         }
         #[cfg(target_os = "linux")]
@@ -188,6 +277,8 @@ impl Client {
             alive,
             exit,
             nla_error,
+            clipboard,
+            shared_directory,
         })))
     }
     pub fn active(&self) -> bool {
@@ -202,6 +293,15 @@ impl Client {
     }
     pub fn reported_nla_error(&self) -> bool {
         self.0.nla_error.load(Ordering::Relaxed)
+    }
+    pub fn clipboard_enabled(&self) -> bool {
+        self.0.clipboard.is_some()
+    }
+    pub fn clipboard_activity(&self) -> Option<(u64, ClipboardEvent)> {
+        *self.0.clipboard.as_ref()?.events.lock().ok()?
+    }
+    pub fn shared_directory(&self) -> Option<&std::path::Path> {
+        self.0.shared_directory.as_deref()
     }
     pub fn disconnect(&self) {
         #[cfg(target_os = "macos")]
@@ -222,7 +322,11 @@ impl Client {
 }
 
 // Keep only a classification. FreeRDP output can contain connection details.
-fn has_nla_error(stderr: impl Read, mut report: impl FnMut(&'static str)) -> bool {
+fn read_client_log(
+    stderr: impl Read,
+    mut report: impl FnMut(&'static str),
+    mut clipboard: impl FnMut(ClipboardEvent),
+) -> bool {
     let mut stderr = BufReader::new(stderr);
     let mut line = Vec::with_capacity(1024);
     let mut seen = false;
@@ -234,6 +338,9 @@ fn has_nla_error(stderr: impl Read, mut report: impl FnMut(&'static str)) -> boo
         }
         let complete = line.ends_with(b"\n");
         if let Ok(line) = std::str::from_utf8(&line) {
+            if let Some(event) = clipboard_event(line.trim_end()) {
+                clipboard(event);
+            }
             for (marker, event) in [
                 ("ERRCONNECT_DNS_NAME_NOT_FOUND", "dns_name_not_found"),
                 ("ERRCONNECT_TLS_CONNECT_FAILED", "tls_failed"),
@@ -356,20 +463,41 @@ mod tests {
     #[test]
     fn classifies_nla_error_without_using_unrelated_free_rdp_output() {
         let mut events = Vec::new();
-        assert!(has_nla_error(
+        assert!(read_client_log(
             &b"[12:00:00] [1:2] [ERROR][com.freerdp.core.nla] - nla_recv() error: -1\n"[..],
             |event| events.push(event),
+            |_| {},
         ));
-        assert!(!has_nla_error(
+        assert!(!read_client_log(
             &b"[ERROR][com.freerdp.core] - ERRCONNECT_DNS_NAME_NOT_FOUND\n"[..],
             |event| events.push(event),
+            |_| {},
         ));
         assert_eq!(events, ["credssp_nla_failed", "dns_name_not_found"]);
         let mut output = vec![b'x'; 2000];
         output.extend_from_slice(
             b"\n[ERROR][com.freerdp.core.nla] - CredSSP peer changed protocol version\n",
         );
-        assert!(has_nla_error(output.as_slice(), |_| {}));
+        assert!(read_client_log(output.as_slice(), |_| {}, |_| {}));
+    }
+
+    #[test]
+    fn distinguishes_clipboard_request_and_rejection() {
+        let log = b"[DEBUG][com.freerdp.channels.cliprdr.client] - MonitorReady\n[DEBUG][com.freerdp.channels.cliprdr.client] - FileContentsRequest\n[WARN][com.freerdp.client.sdl.cliprdr] - File clipboard failed to update\n";
+        let mut events = Vec::new();
+        assert!(!read_client_log(
+            &log[..],
+            |_| {},
+            |event| events.push(event)
+        ));
+        assert_eq!(
+            events,
+            vec![
+                ClipboardEvent::Ready,
+                ClipboardEvent::FileRequested,
+                ClipboardEvent::Refused
+            ]
+        );
     }
 
     #[test]

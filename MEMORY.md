@@ -1865,3 +1865,18 @@ Demande : vérifier, améliorer, déboguer et aligner les versions des trois paq
 
 - Menu de commandes RDP macOS/Linux, options Windows. Les trois clients configurent presse-papiers, imprimantes, affichage et dossier choisi. Le dossier local est exclu des imports et exports, vérifié avant lancement et affiché à la confirmation. mstsc refuse un dossier configuré. Le journal exclut identifiants, secrets et traces brutes. TLS/NLA stricts, SSLKEYLOGFILE retiré du client Unix.
 - Format, check et clippy workspace et manifeste Windows réussis. 99 tests réussis, trois ignorés. Test de validation des options et retrait des dossiers dans les échanges. L’envoi réel à une imprimante et le transfert RDP de dossiers sur chaque système restent à qualifier. Les résultats des workflows sont liés dans les releases.
+
+### Visibilité des transferts RDP — 2026-12-14
+
+- Sur macOS/Linux, le menu Transferts RDP et la barre d’état remontent les états CLIPRDR prédéfinis de FreeRDP. Le panneau peut ouvrir et surveiller la racine du dossier partagé. Une demande de transfert n’est pas assimilée à une copie terminée. Aucun contenu du presse-papiers ni chemin journalisé.
+- Format, check et clippy workspace et 74 tests réussis, deux ignorés. DMG de test local Apple Silicon dans dist/rdp-transferts, macOS 27.2 minimal, SHA-256, montage, signature et version vérifiés. Échanges réels et intégration Windows à qualifier.
+
+### Affichage RDP et archives d’applications — 2026-12-14
+
+- Affichage RDP avec sélection de l’ID retourné par FreeRDP sous macOS/Linux, ou réglage de l’ID dans les options Windows, choix d’un seul écran en plein écran, mise à l’échelle stable et reprise transport facultative bornée à trois tentatives. Affichage SSH intégré contrôlable par plein écran sur le moniteur choisi. VNC et Partage d’écran externes restent sous contrôle du système. Code 145 SDL présenté comme annulation client.
+- Glisser un .app dans Transferts RDP sous macOS crée un ZIP local via ditto à l’emplacement choisi, sans écrasement. Format, check et clippy et 101 tests locaux réussis, trois ignorés. DMG Apple Silicon dans dist/rdp-affichage, macOS 27.2 minimal, SHA-256, montage, signature et version vérifiés. Comportement des fenêtres et coupures sur serveur réel à qualifier.
+
+### RustRemote 0.9.8 — 2026-12-14
+
+- Stabilisation du suivi CLIPRDR avec parseur partagé, retour visible sur Windows, modes d’affichage FreeRDP, sélection d’écran, reprise bornée et ZIP macOS issus des incréments précédents. Évite la troncature des mots de passe RDP UTF-8 en validant la limite de FreeRDP sur les trois systèmes. Écarte les variables de journalisation externe et ne publie que des événements prédéfinis.
+- Commandes de vérification : cargo fmt/check/clippy/test workspace et format/clippy/test du manifeste Windows, plus cargo audit sur les deux verrous. Les contrôles natifs et les empreintes des trois paquets sont associés aux notes de préversion. Une session réelle et ses périphériques ne sont pas déclarés validés.

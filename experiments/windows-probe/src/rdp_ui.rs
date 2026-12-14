@@ -1,5 +1,8 @@
 use gtk::prelude::*;
-use rustremote_core::profiles::{ProtocolOptions, SessionProfile};
+use rustremote_core::{
+    profiles::{ProtocolOptions, SessionProfile},
+    rdp_clipboard::ClipboardEvent,
+};
 use std::rc::Rc;
 use zeroize::Zeroizing;
 
@@ -32,7 +35,7 @@ pub fn options(
     let size = gtk::DropDown::from_strings(&[
         "Fixed resolution",
         "Automatic resize",
-        "Scale remote desktop",
+        "Scale locally without changing remote resolution",
     ]);
     size.set_selected(settings.size_mode.into());
     let audio = gtk::DropDown::from_strings(&[
@@ -61,7 +64,7 @@ pub fn options(
     multi.set_active(settings.multi_monitor);
     let monitors = gtk::Entry::new();
     monitors.set_widget_name("rdp-monitors");
-    monitors.set_placeholder_text(Some("Monitor IDs, for example 0,1 (blank = all)"));
+    monitors.set_placeholder_text(Some("One screen ID, or several with multi-monitor enabled"));
     monitors.set_text(
         &settings
             .monitors
@@ -86,6 +89,9 @@ pub fn options(
     let capture = gtk::CheckButton::with_label("Capture keyboard in FreeRDP");
     capture.set_active(settings.capture_keyboard);
     form.append(&capture);
+    let reconnect = gtk::CheckButton::with_label("Reconnect after RDP transport loss (3 attempts)");
+    reconnect.set_active(settings.auto_reconnect);
+    form.append(&reconnect);
     let share = gtk::Entry::new();
     share.set_placeholder_text(Some("Optional local folder"));
     share.set_text(settings.shared_directory.as_deref().unwrap_or_default());
@@ -174,6 +180,7 @@ pub fn options(
             settings.microphone = mic.is_active();
             settings.printers = printers.is_active();
             settings.capture_keyboard = capture.is_active();
+            settings.auto_reconnect = reconnect.is_active();
             settings.shared_directory =
                 (!share.text().is_empty()).then(|| share.text().to_string());
         }
@@ -234,6 +241,20 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
     if app.windows().len() >= 18 {
         return Err("Close an existing session first".into());
     }
+    let clipboard_state = if bundled
+        && matches!(
+            &profile.options,
+            ProtocolOptions::Rdp {
+                clipboard: true,
+                ..
+            }
+        ) {
+        Some(std::sync::Arc::new(std::sync::Mutex::new(
+            None::<ClipboardEvent>,
+        )))
+    } else {
+        None
+    };
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     body.set_margin_top(16);
     body.set_margin_bottom(16);
@@ -273,6 +294,21 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
             label.set_wrap(true);
             label.set_selectable(true);
             body.append(&label);
+            let folder = gtk::gio::File::for_path(path);
+            let open = gtk::Button::with_label("Open shared folder");
+            let label = label.downgrade();
+            open.connect_clicked(move |_| {
+                if gtk::gio::AppInfo::launch_default_for_uri(
+                    &folder.uri(),
+                    gtk::gio::AppLaunchContext::NONE,
+                )
+                .is_err()
+                    && let Some(label) = label.upgrade()
+                {
+                    label.set_text("Cannot open the local shared folder.");
+                }
+            });
+            body.append(&open);
         }
         if !shared.is_empty() {
             let label = gtk::Label::new(Some(&format!("Sharing: {}", shared.join(", "))));
@@ -290,6 +326,37 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
     }));
     status.set_wrap(true);
     body.append(&status);
+    if let Some(activity) = clipboard_state.clone() {
+        let clipboard_status = gtk::Label::new(Some(
+            "Paste at the destination to start a clipboard transfer.",
+        ));
+        clipboard_status.set_wrap(true);
+        body.append(&clipboard_status);
+        let widget = clipboard_status.downgrade();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(450), move || {
+            let Some(label) = widget.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            let event = activity.lock().ok().and_then(|current| *current);
+            let message = match event {
+                None => "Paste at the destination to start a clipboard transfer.",
+                Some(ClipboardEvent::Ready) => {
+                    "RDP clipboard channel ready. Paste at the destination."
+                }
+                Some(ClipboardEvent::CopyRequested) => "Clipboard data requested.",
+                Some(ClipboardEvent::FileRequested) => {
+                    "File transfer requested. Check the destination."
+                }
+                Some(ClipboardEvent::Refused) => {
+                    "FreeRDP reported a clipboard error. Use the shared folder if available."
+                }
+            };
+            if label.text() != message {
+                label.set_text(message);
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+    }
     let password = gtk::PasswordEntry::new();
     password.set_visible(mode == Start::AskPassword);
     body.append(&password);
@@ -340,20 +407,21 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
             });
         }
         let profile = profile.clone();
+        let clipboard = clipboard_state.clone();
         let weak = weak.clone();
         crate::profile_ui::worker(
             move || {
                 #[cfg(windows)]
                 {
                     if bundled {
-                        crate::rdp::launch_freerdp(profile, receiver, session_password)
+                        crate::rdp::launch_freerdp(profile, receiver, session_password, clipboard)
                     } else {
                         crate::rdp::launch(profile, receiver)
                     }
                 }
                 #[cfg(not(windows))]
                 {
-                    let _ = (profile, receiver, session_password);
+                    let _ = (profile, receiver, session_password, clipboard);
                     Err("This RDP client requires Windows".into())
                 }
             },

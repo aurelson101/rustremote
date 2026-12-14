@@ -275,6 +275,7 @@ pub fn build(app: &Application, offline: bool, demo: bool, enforced_offline: boo
         "expand-folders",
         "collapse-folders",
         "system-info",
+        "select-monitor",
         "profile-directory",
         "key-fingerprint",
     ] {
@@ -303,6 +304,7 @@ pub fn build(app: &Application, offline: bool, demo: bool, enforced_offline: boo
             "expand-folders" => controller.expand_folders(true),
             "collapse-folders" => controller.expand_folders(false),
             "system-info" => controller.system_information(),
+            "select-monitor" => controller.select_application_monitor(),
             "profile-directory" => controller.open_profile_directory(),
             "key-fingerprint" => controller.public_key_fingerprint(),
             "tools" => controller.information("Outils", "Accès disponibles : profils SSH et RDP configurables.
@@ -373,6 +375,7 @@ https://github.com/aurelson101/rustremote/blob/main/PRIVACY.md", env!("CARGO_PKG
                 ("Paramètres et protection…", "app.settings"),
             ],
             "Affichage" => &[
+                ("Afficher RustRemote sur un écran…", "app.select-monitor"),
                 ("Tout déplier", "app.expand-folders"),
                 ("Tout replier", "app.collapse-folders"),
                 ("Rechercher une session…", "app.find-session"),

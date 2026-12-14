@@ -17,6 +17,9 @@ pub fn configuration(profile: &SessionProfile) -> Result<String, String> {
     else {
         return Err("Choose an RDP profile".into());
     };
+    if settings.auto_reconnect || !settings.multi_monitor && !settings.monitors.is_empty() {
+        return Err("The selected reconnection or monitor settings require FreeRDP".into());
+    }
     if settings.shared_directory.is_some() {
         return Err("The selected directory requires the bundled FreeRDP client".into());
     }
@@ -111,6 +114,7 @@ pub fn launch_freerdp(
     profile: SessionProfile,
     stop: std::sync::mpsc::Receiver<()>,
     session_password: Option<zeroize::Zeroizing<String>>,
+    clipboard: Option<rustremote_core::rdp_clipboard::Activity>,
 ) -> Result<(), String> {
     use std::{
         io::Write,
@@ -127,24 +131,58 @@ pub fn launch_freerdp(
         None => crate::win_credentials::read(&profile)?
             .ok_or("The saved password is missing. Update or clear it in the profile.")?,
     };
-    // FreeRDP's forced stdin reader uses a fixed 512-byte buffer.
-    if secret.is_empty() || secret.len() > 511 || secret.contains(['\0', '\r', '\n']) {
-        return Err(
-            "FreeRDP requires a password of 1–511 UTF-8 bytes without NUL or line breaks".into(),
-        );
-    }
+    rustremote_core::rdp_clipboard::validate_freerdp_password(&secret)?;
     if !matches!(stop.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
         return Ok(());
     }
-    let mut child = Command::new(&binary)
+    let mut command = Command::new(&binary);
+    let output = || {
+        if clipboard.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        }
+    };
+    if clipboard.is_some() {
+        command.arg(rustremote_core::rdp_clipboard::LOG_FILTER);
+    }
+    command
         .current_dir(binary.parent().ok_or("FreeRDP directory unavailable")?)
         .args(args)
-        .env_remove("SSLKEYLOGFILE")
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Cannot start FreeRDP")?;
+        .stdout(output())
+        .stderr(output());
+    for name in [
+        "SSLKEYLOGFILE",
+        "WLOG_FILTER",
+        "WLOG_LEVEL",
+        "WLOG_APPENDER",
+        "WLOG_FILEAPPENDER_OUTPUT_FILE_PATH",
+        "WLOG_FILEAPPENDER_OUTPUT_FILE_NAME",
+    ] {
+        command.env_remove(name);
+    }
+    let mut child = command.spawn().map_err(|_| "Cannot start FreeRDP")?;
+    if let Some(clipboard) = clipboard {
+        fn observe(
+            output: impl std::io::Read + Send + 'static,
+            clipboard: rustremote_core::rdp_clipboard::Activity,
+        ) {
+            std::thread::spawn(move || {
+                rustremote_core::rdp_clipboard::observe(output, |event| {
+                    if let Ok(mut current) = clipboard.lock() {
+                        *current = Some(event);
+                    }
+                });
+            });
+        }
+        if let Some(stdout) = child.stdout.take() {
+            observe(stdout, clipboard.clone());
+        }
+        if let Some(stderr) = child.stderr.take() {
+            observe(stderr, clipboard);
+        }
+    }
     let sent = child.stdin.take().is_some_and(|mut pipe| {
         pipe.write_all(secret.as_bytes())
             .and_then(|()| pipe.write_all(b"\n"))
@@ -611,7 +649,7 @@ pub fn nla_lab(use_freerdp: bool, session_only: bool) -> Result<String, String> 
         .name("rdp-nla-fixture".into())
         .spawn(move || {
             if use_freerdp {
-                launch_freerdp(profile, receiver, session_password)
+                launch_freerdp(profile, receiver, session_password, None)
             } else {
                 launch(profile, receiver)
             }

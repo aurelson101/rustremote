@@ -518,3 +518,36 @@ Presse-papiers texte	Text clipboard
 Imprimantes locales	Local printers
 Microphone local	Local microphone
 Dossier local en lecture/écriture	Local read/write folder
+Transferts RDP…	RDP transfers…
+Ouvrez une session RDP pour suivre ses transferts.	Open an RDP session to monitor its transfers.
+Copiez le fichier, puis collez-le dans le dossier de destination. Pour un transfert par dossier partagé, utilisez ce dossier côté local et le lecteur RustRemote sous Ce PC côté distant.	Copy the file and paste it in the destination folder. For folder sharing, use the local folder and the RustRemote drive under This PC on the remote side.
+Session RDP fermée.	RDP session closed.
+Presse-papiers désactivé pour cette session.	Clipboard disabled for this session.
+En attente du canal presse-papiers RDP.	Waiting for the RDP clipboard channel.
+Presse-papiers prêt. Collez dans la destination pour lancer le transfert.	Clipboard ready. Paste in the destination to start the transfer.
+Demande de données du presse-papiers reçue.	Clipboard data requested.
+Échange de fichier demandé. Vérifiez le résultat dans le dossier de destination.	File transfer requested. Check the destination folder for the result.
+FreeRDP signale un refus ou un échec du presse-papiers. Utilisez le dossier partagé si disponible.	FreeRDP reported a clipboard failure or refusal. Use the shared folder if available.
+Dossier partagé en attente d’activité.	Waiting for activity in the shared folder.
+Activité détectée dans le dossier partagé. Ouvrez-le pour voir les fichiers.	Activity detected in the shared folder. Open it to see the files.
+Surveillance du dossier indisponible.	Folder monitoring unavailable.
+Ouvrir le dossier partagé	Open shared folder
+Impossible d’ouvrir le dossier partagé.	Could not open the shared folder.
+Presse-papiers RDP prêt	RDP clipboard ready
+Demande de presse-papiers RDP reçue	RDP clipboard request received
+Échange de fichier RDP demandé · vérifiez la destination	RDP file exchange requested · check the destination
+FreeRDP signale un échec du presse-papiers · voir Transferts RDP	FreeRDP reported a clipboard failure · see RDP transfers
+Déposez une application .app du Finder ici pour créer un ZIP transférable.	Drop a Finder .app here to make a transferable ZIP.
+Déposez une seule application .app.	Drop a single .app bundle.
+Enregistrer le ZIP de l’application	Save application ZIP
+Création du ZIP…	Creating ZIP…
+ZIP prêt. Copiez ce fichier ou récupérez-le via le dossier partagé.	ZIP is ready. Copy it or open it from the shared folder.
+Afficher RustRemote sur un écran…	Show RustRemote on a display…
+Quitter le plein écran	Exit full screen
+Choisir un écran RDP…	Choose an RDP display…
+Écrans FreeRDP	FreeRDP monitors
+Vide : écran courant ou tous en multi-écrans	Blank uses the current display or all displays in multi-monitor mode
+Adapter l’image sans changer la résolution	Scale the image without changing remote resolution
+Reconnexion RDP après une coupure (3 essais)	Reconnect after transport loss (3 attempts)
+Pour déplacer ou redimensionner la fenêtre sans renégocier la résolution distante, choisissez Adapter l’image. Le choix d’un écran démarre la session en plein écran.	Choose Scale to move or resize without renegotiating remote resolution. Selecting a display starts the session in full screen.
+Connexion annulée par le client RDP (145)	Connection cancelled by the RDP client (145)

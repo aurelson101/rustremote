@@ -1324,6 +1324,7 @@ impl Controller {
         let mut actions = vec!["Se connecter", "Modifier", "Déplacer…", "Déconnecter"];
         if profile.kind() == crate::profiles::SessionKind::Rdp {
             actions.insert(1, "Commandes RDP…");
+            actions.insert(2, "Transferts RDP…");
         }
         for action in actions {
             let item = gtk::Button::with_label(action);
@@ -1389,6 +1390,7 @@ impl Controller {
                         dialog.set_child(Some(&content));
                         crate::i18n::present(&dialog);
                     }
+                    "Transferts RDP…" => controller.rdp_transfers(index),
                     "Déplacer…" => controller.move_dialog(&format!("profile:{name}"), None),
                     _ => {
                         if let Some(session) = controller.0.terminals.borrow().get(&name) {
@@ -1753,6 +1755,7 @@ impl Controller {
                             c.0.external.borrow_mut().insert(name.clone(),client.clone());
                             c.0.status.set_text("Client RDP lancé · connexion en cours avec contrôle NLA et certificat");
                             let weak=std::rc::Rc::downgrade(&c.0);
+                            let mut last_clipboard = None;
                             gtk::glib::timeout_add_local(std::time::Duration::from_millis(400),move||{
                                 let Some(inner)=weak.upgrade() else{return gtk::glib::ControlFlow::Break;};
                                 if !inner.external.borrow().get(&name).is_some_and(|active| active.same_instance(&client)) {
@@ -1763,6 +1766,8 @@ impl Controller {
                                         0 => format!("{name} · client RDP fermé"),
                                         _ if client.reported_nla_error() => format!("{name} · {} ({code})", crate::i18n::text("FreeRDP signale un échec NLA/CredSSP")),
                                         #[cfg(target_os = "macos")]
+                                        145 => format!("{name} · {}", crate::i18n::text("Connexion annulée par le client RDP (145)")),
+                                        #[cfg(target_os = "macos")]
                                         143 => format!("{name} · {}", crate::i18n::text("Échec TLS (143) · vérifiez le nom du serveur et son certificat RDP")),
                                         #[cfg(target_os = "macos")]
                                         140 => format!("{name} · {}", crate::i18n::text("Nom du serveur introuvable (140) · vérifiez le nom DNS complet et le VPN")),
@@ -1770,7 +1775,23 @@ impl Controller {
                                     };
                                     inner.status.set_text(&message);
                                     gtk::glib::ControlFlow::Break
-                                }else{gtk::glib::ControlFlow::Continue}
+                                } else {
+                                    let activity = client.clipboard_activity();
+                                    if activity != last_clipboard {
+                                        last_clipboard = activity;
+                                        if let Some((_, event)) = activity {
+                                            use crate::external::ClipboardEvent;
+                                            let message = match event {
+                                                ClipboardEvent::Ready => "Presse-papiers RDP prêt",
+                                                ClipboardEvent::CopyRequested => "Demande de presse-papiers RDP reçue",
+                                                ClipboardEvent::FileRequested => "Échange de fichier RDP demandé · vérifiez la destination",
+                                                ClipboardEvent::Refused => "FreeRDP signale un échec du presse-papiers · voir Transferts RDP",
+                                            };
+                                            inner.status.set_text(&format!("{name} · {}", crate::i18n::text(message)));
+                                        }
+                                    }
+                                    gtk::glib::ControlFlow::Continue
+                                }
                             });
                             w.close();
                         },Err(message)=>e.set_text(&message)}

@@ -1,5 +1,56 @@
 use super::*;
 impl Controller {
+    pub fn select_application_monitor(&self) {
+        let Some(window) = self.0.app.upgrade().and_then(|app| {
+            app.windows()
+                .into_iter()
+                .find(|window| window.is::<gtk::ApplicationWindow>())
+        }) else {
+            return;
+        };
+        let display = gtk::prelude::WidgetExt::display(&window);
+        let monitors = display.monitors();
+        let dialog = self.window("Afficher RustRemote sur un écran…", 420);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        body.add_css_class("dialog-content");
+        for index in 0..monitors.n_items() {
+            let Some(monitor) = monitors.item(index).and_downcast::<gtk::gdk::Monitor>() else {
+                continue;
+            };
+            let rectangle = monitor.geometry();
+            let button = gtk::Button::with_label(&format!(
+                "{} · {}×{}",
+                monitor
+                    .model()
+                    .unwrap_or_else(|| format!("#{}", index + 1).into()),
+                rectangle.width(),
+                rectangle.height(),
+            ));
+            let target = window.clone();
+            let dialog = dialog.downgrade();
+            button.connect_clicked(move |_| {
+                if monitor.is_valid() {
+                    if let Some(dialog) = dialog.upgrade() {
+                        dialog.close();
+                    }
+                    target.fullscreen_on_monitor(&monitor);
+                }
+            });
+            body.append(&button);
+        }
+        let exit = gtk::Button::with_label("Quitter le plein écran");
+        let chooser = dialog.downgrade();
+        exit.connect_clicked(move |_| {
+            window.unfullscreen();
+            if let Some(chooser) = chooser.upgrade() {
+                chooser.close();
+            }
+        });
+        body.append(&exit);
+        dialog.set_child(Some(&body));
+        crate::i18n::present(&dialog);
+    }
+
     pub fn system_information(&self) {
         fn env(name: &str) -> String {
             std::env::var(name)
