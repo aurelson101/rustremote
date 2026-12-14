@@ -83,8 +83,41 @@ pub fn options(
         form.append(check);
     }
     form.append(&monitors);
+    let capture = gtk::CheckButton::with_label("Capture keyboard in FreeRDP");
+    capture.set_active(settings.capture_keyboard);
+    form.append(&capture);
+    let share = gtk::Entry::new();
+    share.set_placeholder_text(Some("Optional local folder"));
+    share.set_text(settings.shared_directory.as_deref().unwrap_or_default());
+    form.append(&share);
+    let choose = gtk::Button::with_label("Choose shared folder…");
+    let target = share.clone();
+    choose.connect_clicked(move |button| {
+        let parent = button
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok());
+        let picker = gtk::FileChooserNative::new(
+            Some("Choose shared folder"),
+            parent.as_ref(),
+            gtk::FileChooserAction::SelectFolder,
+            None,
+            None,
+        );
+        let target = target.clone();
+        picker.connect_response(move |picker, response| {
+            if response == gtk::ResponseType::Accept
+                && let Some(path) = picker.file().and_then(|file| file.path())
+                && let Some(path) = path.to_str()
+            {
+                target.set_text(path);
+            }
+            picker.destroy();
+        });
+        picker.show();
+    });
+    form.append(&choose);
     let note = gtk::Label::new(Some(
-        "NLA and certificate checks are required. The bundled client supports text-only clipboard and certificate fingerprints. Drives, USB, smart cards and serial ports stay disabled.",
+        "NLA and certificate checks are required. The bundled client supports text-only clipboard and certificate fingerprints. Use a dedicated folder. The remote server can read and modify it. Clear the path to turn off sharing. Move or resize the FreeRDP window using its title bar or edges.",
     ));
     note.set_wrap(true);
     form.append(&note);
@@ -140,6 +173,9 @@ pub fn options(
             settings.monitors = ids;
             settings.microphone = mic.is_active();
             settings.printers = printers.is_active();
+            settings.capture_keyboard = capture.is_active();
+            settings.shared_directory =
+                (!share.text().is_empty()).then(|| share.text().to_string());
         }
         match profile.validate() {
             Ok(()) => {
@@ -175,7 +211,10 @@ fn start_mode(profile: &SessionProfile, bundled: bool) -> Result<Start, String> 
         settings,
         ..
     } = &profile.options
-        && (*clipboard_files || settings.microphone || settings.printers)
+        && (*clipboard_files
+            || settings.microphone
+            || settings.printers
+            || settings.shared_directory.is_some())
     {
         return Ok(Start::ConfirmSharing);
     }
@@ -228,6 +267,12 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
         }
         if settings.printers {
             shared.push("printers");
+        }
+        if let Some(path) = &settings.shared_directory {
+            let label = gtk::Label::new(Some(&format!("Local folder (read/write): {path}")));
+            label.set_wrap(true);
+            label.set_selectable(true);
+            body.append(&label);
         }
         if !shared.is_empty() {
             let label = gtk::Label::new(Some(&format!("Sharing: {}", shared.join(", "))));

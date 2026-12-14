@@ -1,7 +1,7 @@
 use super::*;
 use crate::preferences::Preferences;
 impl Controller {
-    fn preferences_path(&self) -> Result<std::path::PathBuf, String> {
+    pub(super) fn preferences_path(&self) -> Result<std::path::PathBuf, String> {
         Ok(self
             .0
             .demo_root
@@ -144,6 +144,9 @@ impl Controller {
         let trace = gtk::ToggleButton::with_label("Activer l’outil Traceroute");
         trace.set_active(preferences.traceroute_enabled);
         body.append(&trace);
+        let reset_rdp = gtk::CheckButton::with_label("Effacer les confirmations RDP mémorisées");
+        reset_rdp.set_visible(!preferences.rdp_approvals.is_empty());
+        body.append(&reset_rdp);
         let error = gtk::Label::new(None);
         error.set_wrap(true);
         error.add_css_class("error");
@@ -173,6 +176,11 @@ impl Controller {
                 black_terminal: black.is_active(),
                 ping_enabled: ping.is_active(),
                 traceroute_enabled: trace.is_active(),
+                rdp_approvals: if reset_rdp.is_active() {
+                    Vec::new()
+                } else {
+                    controller.0.preferences.borrow().rdp_approvals.clone()
+                },
                 ..Preferences::default()
             };
             let path = match controller.preferences_path() {

@@ -124,6 +124,10 @@ pub struct RdpSettings {
     pub audio_mode: u8,
     pub microphone: bool,
     pub printers: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_directory: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub capture_keyboard: bool,
     pub certificate_sha256: Option<String>,
 }
 impl Default for RdpSettings {
@@ -135,6 +139,8 @@ impl Default for RdpSettings {
             audio_mode: 2,
             microphone: false,
             printers: false,
+            shared_directory: None,
+            capture_keyboard: false,
             certificate_sha256: None,
         }
     }
@@ -163,6 +169,106 @@ impl RdpSettings {
             return Err(
                 "L’empreinte de certificat doit contenir 64 chiffres hexadécimaux SHA256.".into(),
             );
+        }
+        if let Some(path) = self.shared_directory.as_deref() {
+            let local = path.starts_with('/') && !path.starts_with("//")
+                || (path.as_bytes().get(1) == Some(&b':') && absolute_file_reference(path));
+            if !local
+                || path.len() > 4096
+                || path.contains([',', '%', '$'])
+                || path.chars().any(char::is_control)
+                || path
+                    .split(['/', '\\'])
+                    .any(|segment| matches!(segment, "." | ".."))
+            {
+                return Err(
+                    "Indiquez un dossier local absolu sans virgule ni segment relatif.".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Check the selected local directory immediately before starting the client.
+    pub fn validate_shared_directory(&self) -> Result<(), String> {
+        self.validate()?;
+        let Some(value) = self.shared_directory.as_deref() else {
+            return Ok(());
+        };
+        let path = std::path::Path::new(value);
+        if !path.is_absolute()
+            || path
+                .components()
+                .filter(|c| matches!(c, std::path::Component::Normal(_)))
+                .count()
+                < 2
+        {
+            return Err("Choisissez un sous-dossier dédié au partage RDP.".into());
+        }
+        for directory in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+            let metadata = directory
+                .symlink_metadata()
+                .map_err(|_| "Dossier RDP inaccessible")?;
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                return Err(
+                    "Le dossier RDP et ses parents doivent être des dossiers locaux sans liens."
+                        .into(),
+                );
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if metadata.file_attributes() & 0x400 != 0 {
+                    return Err("Les dossiers RDP avec point de réanalyse sont refusés.".into());
+                }
+            }
+        }
+        if ["HOME", "USERPROFILE"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .any(|home| std::path::Path::new(&home) == path)
+        {
+            return Err("Choisissez un dossier dédié plutôt que le dossier personnel.".into());
+        }
+        let mut pending = vec![path.to_owned()];
+        let mut entries = 0;
+        while let Some(directory) = pending.pop() {
+            for entry in directory
+                .read_dir()
+                .map_err(|_| "Lecture du dossier RDP impossible")?
+            {
+                entries += 1;
+                if entries > 10_000 {
+                    return Err("Choisissez un dossier RDP de moins de 10 000 entrées.".into());
+                }
+                let entry = entry.map_err(|_| "Lecture du dossier RDP impossible")?;
+                let metadata = entry
+                    .path()
+                    .symlink_metadata()
+                    .map_err(|_| "Entrée RDP inaccessible")?;
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if metadata.file_attributes() & 0x400 != 0 {
+                        return Err(
+                            "Les liens et points de réanalyse sont refusés dans le dossier RDP."
+                                .into(),
+                        );
+                    }
+                }
+                if metadata.is_dir() {
+                    pending.push(entry.path());
+                } else if !metadata.is_file() {
+                    return Err("Le dossier RDP doit contenir uniquement des dossiers et fichiers ordinaires.".into());
+                }
+                #[cfg(unix)]
+                if metadata.is_file() {
+                    use std::os::unix::fs::MetadataExt;
+                    if metadata.nlink() > 1 {
+                        return Err("Les liens physiques sont refusés dans le dossier RDP.".into());
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -219,6 +325,12 @@ impl SessionProfile {
             format!("/audio-mode:{}", settings.audio_mode),
             "-drives".into(),
         ];
+        if let Some(path) = settings.shared_directory.as_deref() {
+            args.push(format!("/drive:RustRemote,{path}"));
+        }
+        if !settings.capture_keyboard {
+            args.push("-grab-keyboard".into());
+        }
         if !domain.is_empty() {
             args.push(format!("/d:{domain}"));
         }
@@ -921,6 +1033,9 @@ impl Workspace {
         let mut exported = self.clone();
         for profile in &mut exported.profiles {
             profile.credential_ref = None;
+            if let ProtocolOptions::Rdp { settings, .. } = &mut profile.options {
+                settings.shared_directory = None;
+            }
         }
         let bytes = serde_json::to_vec_pretty(&exported).map_err(|_| "Export impossible")?;
         if bytes.len() > MAX_PROFILE_BYTES {
@@ -941,6 +1056,9 @@ impl Workspace {
             .profiles
             .extend(incoming.profiles.iter().cloned().map(|mut p| {
                 p.credential_ref = None;
+                if let ProtocolOptions::Rdp { settings, .. } = &mut p.options {
+                    settings.shared_directory = None;
+                }
                 // Local paths grant trust or access to files on this machine.
                 if let ProtocolOptions::Ssh {
                     identity_file,
@@ -1051,6 +1169,53 @@ mod workspace_tests {
 mod advanced_options_tests {
     use super::*;
     #[test]
+    fn rdp_share_is_explicit_and_never_portable() {
+        let mut data = Workspace::default();
+        let mut profile = super::tests::example();
+        profile.options = ProtocolOptions::Rdp {
+            domain: String::new(),
+            width: 1280,
+            height: 720,
+            fullscreen: false,
+            clipboard: false,
+            clipboard_files: false,
+            settings: RdpSettings {
+                shared_directory: Some("/tmp/rr-share".into()),
+                ..RdpSettings::default()
+            },
+        };
+        let args = profile.freerdp_arguments().unwrap();
+        assert!(args.contains(&"/drive:RustRemote,/tmp/rr-share".into()));
+        assert!(args.contains(&"-drives".into()));
+        data.profiles.push(profile);
+        let merged = Workspace::default().merge(&data).unwrap();
+        assert!(
+            !merged.profiles[0]
+                .freerdp_arguments()
+                .unwrap()
+                .iter()
+                .any(|arg| arg.starts_with("/drive:"))
+        );
+        assert!(
+            !String::from_utf8(data.export_json().unwrap())
+                .unwrap()
+                .contains("/tmp/rr-share")
+        );
+        for invalid in [
+            "/tmp/shared,other",
+            "/tmp/../other",
+            "//server/share",
+            "relative",
+        ] {
+            let settings = RdpSettings {
+                shared_directory: Some(invalid.into()),
+                ..RdpSettings::default()
+            };
+            assert!(settings.validate().is_err());
+        }
+    }
+
+    #[test]
     fn rdp_size_devices_monitors_and_pinning() {
         let mut p = super::tests::example();
         let settings = RdpSettings {
@@ -1061,6 +1226,7 @@ mod advanced_options_tests {
             microphone: true,
             printers: true,
             certificate_sha256: Some("a".repeat(64)),
+            ..RdpSettings::default()
         };
         p.options = ProtocolOptions::Rdp {
             domain: "LAB".into(),

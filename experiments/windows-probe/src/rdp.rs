@@ -17,6 +17,9 @@ pub fn configuration(profile: &SessionProfile) -> Result<String, String> {
     else {
         return Err("Choose an RDP profile".into());
     };
+    if settings.shared_directory.is_some() {
+        return Err("The selected directory requires the bundled FreeRDP client".into());
+    }
     if settings.certificate_sha256.is_some() {
         return Err(
             "mstsc cannot enforce this profile's SHA256 pin; use a client supporting pinning"
@@ -115,6 +118,9 @@ pub fn launch_freerdp(
         time::Duration,
     };
     let args = profile.freerdp_arguments()?;
+    if let ProtocolOptions::Rdp { settings, .. } = &profile.options {
+        settings.validate_shared_directory()?;
+    }
     let binary = freerdp_binary().ok_or("FreeRDP is missing from the RustRemote installation")?;
     let secret = match session_password {
         Some(secret) => secret,

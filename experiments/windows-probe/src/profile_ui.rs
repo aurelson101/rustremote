@@ -228,7 +228,7 @@ impl Panel {
                     width: 1280,
                     height: 720,
                     fullscreen: false,
-                    clipboard: true,
+                    clipboard: false,
                     clipboard_files: false,
                     settings: RdpSettings::default(),
                 },
@@ -1044,7 +1044,7 @@ pub fn smoke(parent: &gtk::ApplicationWindow, result: Rc<Cell<bool>>, capture: b
                                 }
                                 if widget.widget_name() == "rdp-clipboard"
                                     && let Some(clip) = widget.downcast_ref::<gtk::DropDown>()
-                                    && clip.selected() == 1
+                                    && clip.selected() == 0
                                 {
                                     clip.set_selected(2);
                                 }

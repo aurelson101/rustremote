@@ -14,6 +14,8 @@ pub(super) struct RdpForm {
     multi: gtk::ToggleButton,
     microphone: gtk::ToggleButton,
     printers: gtk::ToggleButton,
+    share: gtk::Entry,
+    capture: gtk::ToggleButton,
     clipboard: gtk::ToggleButton,
     files: gtk::ToggleButton,
 }
@@ -66,6 +68,8 @@ impl RdpForm {
         monitors.set_sensitive(false);
         let m = monitors.clone();
         multi.connect_toggled(move |b| set_input_sensitive(&m, b.is_active()));
+        let capture = gtk::ToggleButton::with_label("Capturer le clavier dans FreeRDP");
+        display.attach(&capture, 0, 6, 2, 1);
         widget.append_page(&display, Some(&gtk::Label::new(Some("Affichage RDP"))));
         let devices = gtk::Box::new(gtk::Orientation::Vertical, 10);
         devices.set_margin_top(12);
@@ -92,6 +96,40 @@ impl RdpForm {
                 f.set_active(false);
             }
         });
+        let share = gtk::Entry::new();
+        share.set_placeholder_text(Some("Dossier RDP local (facultatif)"));
+        devices.append(&share);
+        let choose = gtk::Button::with_label("Choisir le dossier partagé…");
+        let target = share.clone();
+        choose.connect_clicked(move |button| {
+            let parent = button
+                .root()
+                .and_then(|root| root.downcast::<gtk::Window>().ok());
+            let picker = gtk::FileChooserNative::new(
+                Some(&crate::i18n::text("Choisir le dossier partagé…")),
+                parent.as_ref(),
+                gtk::FileChooserAction::SelectFolder,
+                None,
+                None,
+            );
+            let target = target.clone();
+            picker.connect_response(move |picker, response| {
+                if response == gtk::ResponseType::Accept
+                    && let Some(path) = picker.file().and_then(|file| file.path())
+                    && let Some(path) = path.to_str()
+                {
+                    target.set_text(path);
+                }
+                picker.destroy();
+            });
+            picker.show();
+        });
+        devices.append(&choose);
+        let sharing_note = gtk::Label::new(Some(
+            "Utilisez un dossier dédié. Le serveur peut lire et modifier son contenu. Effacez le chemin pour désactiver le partage.",
+        ));
+        sharing_note.set_wrap(true);
+        devices.append(&sharing_note);
         widget.append_page(&devices, Some(&gtk::Label::new(Some("Périphériques RDP"))));
         let security = grid();
         let domain = domain.clone();
@@ -124,6 +162,8 @@ impl RdpForm {
             multi,
             microphone,
             printers,
+            share,
+            capture,
             clipboard,
             files,
         };
@@ -160,6 +200,10 @@ impl RdpForm {
             result.audio.set_selected(settings.audio_mode.into());
             result.microphone.set_active(settings.microphone);
             result.printers.set_active(settings.printers);
+            result
+                .share
+                .set_text(settings.shared_directory.as_deref().unwrap_or_default());
+            result.capture.set_active(settings.capture_keyboard);
             if let Some(pin) = &settings.certificate_sha256 {
                 result.pin.set_text(pin);
             }
@@ -193,6 +237,9 @@ impl RdpForm {
             audio_mode: self.audio.selected() as u8,
             microphone: self.microphone.is_active(),
             printers: self.printers.is_active(),
+            shared_directory: (!self.share.text().is_empty())
+                .then(|| self.share.text().to_string()),
+            capture_keyboard: self.capture.is_active(),
             certificate_sha256: if pin.is_empty() { None } else { Some(pin) },
         };
         settings.validate()?;

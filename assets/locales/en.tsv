@@ -498,3 +498,23 @@ MODE HORS LIGNE · connexions réseau interdites	OFFLINE MODE · network connect
 Fichier       Progression       Statut	File       Progress       Status
 Exemples hors ligne	Offline examples
 Données de démonstration — aucun serveur connecté.	Demo data — no server connected.
+FreeRDP signale un échec NLA/CredSSP	FreeRDP reported an NLA/CredSSP failure
+Nom du serveur introuvable (140) · vérifiez le nom DNS complet et le VPN	Server name not found (140) · check the fully qualified DNS name and VPN
+Enregistrer dans le profil	Save to profile
+Mot de passe RDP	RDP password
+Mémoriser cette confirmation RDP	Remember this RDP confirmation
+Effacer les confirmations RDP mémorisées	Clear remembered RDP confirmations
+Connexion RDP en cours…	Connecting to RDP…
+Commandes RDP…	RDP controls…
+Modifier les options RDP	Edit RDP options
+Capturer le clavier dans FreeRDP	Capture the keyboard in FreeRDP
+Dossier RDP local (facultatif)	Local RDP folder (optional)
+Choisir le dossier partagé…	Choose shared folder…
+Utilisez un dossier dédié. Le serveur peut lire et modifier son contenu. Effacez le chemin pour désactiver le partage.	Use a dedicated folder. The server can read and modify its contents. Clear the path to turn off sharing.
+Déplacez la fenêtre FreeRDP par sa barre de titre et redimensionnez-la par ses bords. Réglez le mode fenêtre, le presse-papiers, les imprimantes et le dossier dans le profil avant la prochaine connexion.	Move the FreeRDP window using its title bar and resize it using its edges. Set the display mode, clipboard, printers and folder in the profile before reconnecting.
+FreeRDP SDL3 : Maj droite + Entrée pour le plein écran, Maj droite + G pour la capture clavier et souris.	FreeRDP SDL3: Right Shift + Enter for full screen, Right Shift + G to toggle keyboard and mouse grab.
+Presse-papiers texte et fichiers	Text and file clipboard
+Presse-papiers texte	Text clipboard
+Imprimantes locales	Local printers
+Microphone local	Local microphone
+Dossier local en lecture/écriture	Local read/write folder

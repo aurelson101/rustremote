@@ -109,6 +109,16 @@ impl Controller {
         entered: Option<Arc<Secret>>,
         done: impl FnOnce(Result<Option<Arc<Secret>>, String>) + 'static,
     ) {
+        let rdp = matches!(profile.options, ProtocolOptions::Rdp { .. });
+        if rdp {
+            crate::rdp_log::event(if entered.is_some() {
+                "password_from_prompt"
+            } else if profile.credential_ref.is_some() {
+                "profile_has_keychain_reference"
+            } else {
+                "profile_without_keychain_reference"
+            });
+        }
         let cached =
             entered.or_else(|| self.0.passwords.borrow().get(&cache_key(&profile)).cloned());
         if cached.is_some() || profile.credential_ref.is_none() {
@@ -118,13 +128,23 @@ impl Controller {
         let reference = profile.credential_ref.unwrap_or_default();
         io(
             move || {
-                crate::credentials::read(&reference).and_then(|secret| {
-                    secret.map(Arc::new).ok_or_else(|| {
-                        "Le mot de passe enregistré n’existe plus : modifiez le profil".into()
-                    })
+                let result = crate::credentials::read(&reference);
+                if rdp {
+                    crate::rdp_log::event(match &result {
+                        Ok(Some(_)) => "keychain_read_ok",
+                        Ok(None) => "keychain_entry_missing",
+                        Err(_) => "keychain_read_failed",
+                    });
+                }
+                result.and_then(|secret| {
+                    if secret.is_none() && !rdp {
+                        Err("Le mot de passe enregistré n’existe plus : modifiez le profil".into())
+                    } else {
+                        Ok(secret.map(Arc::new))
+                    }
                 })
             },
-            move |result| done(result.map(Some)),
+            done,
         );
     }
 }

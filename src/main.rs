@@ -10,6 +10,7 @@ mod icons;
 mod macos_bundle;
 mod preferences;
 mod profiles;
+mod rdp_log;
 mod sftp;
 mod sftp_platform;
 mod sftp_replace;

@@ -21,7 +21,7 @@ function New-Msi($ver, $name, $directory = $output) {
 $msi = New-Msi $version "RustRemote-Windows-Preview-$version-x64.msi"
 # Reuse the staged payload with a lower ProductVersion and a distinct ProductCode.
 # The fixture stays outside the release artifacts and survives release cleanup.
-$baseMsi = New-Msi '0.9.5' 'upgrade-fixture.msi' $env:RUNNER_TEMP
+$baseMsi = New-Msi '0.9.6' 'upgrade-fixture.msi' $env:RUNNER_TEMP
 
 function Invoke-Bounded($path, $arguments, $seconds = 120, $stdout = $null) {
     $redirect = if ($stdout) { @{ RedirectStandardOutput = $stdout } } else { @{} }

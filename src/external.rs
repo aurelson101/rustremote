@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 use std::{
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
 };
 fn verify_freerdp_three(binary: &str) -> Result<(), String> {
@@ -78,6 +78,7 @@ struct Inner {
     child: Arc<std::sync::Mutex<std::process::Child>>,
     alive: Arc<AtomicBool>,
     exit: Arc<AtomicI32>,
+    nla_error: Arc<AtomicBool>,
 }
 impl Client {
     pub fn spawn(profile: &SessionProfile, password: Secret) -> Result<Self, String> {
@@ -88,7 +89,11 @@ impl Client {
         ) {
             return Err("Le client externe attend un profil RDP".into());
         }
+        if let crate::profiles::ProtocolOptions::Rdp { settings, .. } = &profile.options {
+            settings.validate_shared_directory()?;
+        }
         let (binary, args) = profile.command()?;
+        crate::rdp_log::event("freerdp_start");
         if cfg!(target_os = "macos") || binary == "/usr/bin/xfreerdp" {
             verify_freerdp_three(binary)?;
         }
@@ -99,7 +104,7 @@ impl Client {
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         for key in [
             "LD_LIBRARY_PATH",
             "LD_PRELOAD",
@@ -109,6 +114,7 @@ impl Client {
             "GDK_PIXBUF_MODULE_FILE",
             "GIO_MODULE_DIR",
             "GTK_PATH",
+            "SSLKEYLOGFILE",
             "SSH_ASKPASS",
             "SSH_ASKPASS_REQUIRE",
             "RUSTREMOTE_ASKPASS_SOCKET",
@@ -116,9 +122,16 @@ impl Client {
         ] {
             command.env_remove(key);
         }
-        let mut child = command
-            .spawn()
-            .map_err(|_| "Le client RDP n’a pas pu être lancé")?;
+        let mut child = command.spawn().map_err(|_| {
+            crate::rdp_log::event("freerdp_spawn_failed");
+            "Le client RDP n’a pas pu être lancé"
+        })?;
+        let (diagnostic, received) = std::sync::mpsc::sync_channel(1);
+        if let Some(stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                let _ = diagnostic.send(has_nla_error(stderr, crate::rdp_log::event));
+            });
+        }
         #[cfg(target_os = "linux")]
         let pidfd = {
             let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };
@@ -138,14 +151,18 @@ impl Client {
                 input.write_all(b"\n")
             });
         if result.is_err() {
+            crate::rdp_log::event("password_pipe_failed");
             let _ = child.kill();
             let _ = child.wait();
             return Err("Transmission du mot de passe RDP impossible".into());
         }
+        crate::rdp_log::event("password_pipe_ok");
         let alive = Arc::new(AtomicBool::new(true));
         let state = alive.clone();
         let exit = Arc::new(AtomicI32::new(-1000));
         let result = exit.clone();
+        let nla_error = Arc::new(AtomicBool::new(false));
+        let classified = nla_error.clone();
         #[cfg(target_os = "macos")]
         let monitored = Arc::new(std::sync::Mutex::new(child));
         #[cfg(target_os = "macos")]
@@ -155,6 +172,11 @@ impl Client {
             let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
             #[cfg(target_os = "macos")]
             let code = wait_for_client(&child);
+            crate::rdp_log::exit(code);
+            let saw_nla = received
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .unwrap_or(false);
+            classified.store(saw_nla, Ordering::Relaxed);
             result.store(code, Ordering::Release);
             state.store(false, Ordering::Release);
         });
@@ -165,6 +187,7 @@ impl Client {
             child: monitored,
             alive,
             exit,
+            nla_error,
         })))
     }
     pub fn active(&self) -> bool {
@@ -176,6 +199,9 @@ impl Client {
     pub fn exit_code(&self) -> Option<i32> {
         let code = self.0.exit.load(Ordering::Acquire);
         (code != -1000).then_some(code)
+    }
+    pub fn reported_nla_error(&self) -> bool {
+        self.0.nla_error.load(Ordering::Relaxed)
     }
     pub fn disconnect(&self) {
         #[cfg(target_os = "macos")]
@@ -191,6 +217,53 @@ impl Client {
                     0,
                 );
             }
+        }
+    }
+}
+
+// Keep only a classification. FreeRDP output can contain connection details.
+fn has_nla_error(stderr: impl Read, mut report: impl FnMut(&'static str)) -> bool {
+    let mut stderr = BufReader::new(stderr);
+    let mut line = Vec::with_capacity(1024);
+    let mut seen = false;
+    loop {
+        line.clear();
+        match (&mut stderr).take(1024).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return seen,
+            Ok(_) => {}
+        }
+        let complete = line.ends_with(b"\n");
+        if let Ok(line) = std::str::from_utf8(&line) {
+            for (marker, event) in [
+                ("ERRCONNECT_DNS_NAME_NOT_FOUND", "dns_name_not_found"),
+                ("ERRCONNECT_TLS_CONNECT_FAILED", "tls_failed"),
+                (
+                    "ERRCONNECT_SECURITY_NEGO_CONNECT_FAILED",
+                    "security_negotiation_failed",
+                ),
+                ("ERRCONNECT_AUTHENTICATION_FAILED", "authentication_failed"),
+                ("ERRCONNECT_LOGON_FAILURE", "logon_rejected"),
+                ("ERRCONNECT_KDC_UNREACHABLE", "kerberos_kdc_unreachable"),
+                ("ERRCONNECT_WRONG_PASSWORD", "remote_password_rejected"),
+                (
+                    "certificate verify failed",
+                    "certificate_verification_failed",
+                ),
+            ] {
+                if line.contains(marker) {
+                    report(event);
+                }
+            }
+            let nla = line.contains("[ERROR][com.freerdp.core.nla]")
+                && (line.contains("nla_recv() error:")
+                    || line.contains("CredSSP peer changed protocol version"));
+            if nla && !seen {
+                report("credssp_nla_failed");
+                seen = true;
+            }
+        }
+        if !complete && stderr.skip_until(b'\n').is_err() {
+            return seen;
         }
     }
 }
@@ -280,6 +353,25 @@ pub fn screen_sharing(profile: &SessionProfile) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn classifies_nla_error_without_using_unrelated_free_rdp_output() {
+        let mut events = Vec::new();
+        assert!(has_nla_error(
+            &b"[12:00:00] [1:2] [ERROR][com.freerdp.core.nla] - nla_recv() error: -1\n"[..],
+            |event| events.push(event),
+        ));
+        assert!(!has_nla_error(
+            &b"[ERROR][com.freerdp.core] - ERRCONNECT_DNS_NAME_NOT_FOUND\n"[..],
+            |event| events.push(event),
+        ));
+        assert_eq!(events, ["credssp_nla_failed", "dns_name_not_found"]);
+        let mut output = vec![b'x'; 2000];
+        output.extend_from_slice(
+            b"\n[ERROR][com.freerdp.core.nla] - CredSSP peer changed protocol version\n",
+        );
+        assert!(has_nla_error(output.as_slice(), |_| {}));
+    }
+
     #[test]
     fn freerdp_fallback_requires_major_three_before_connecting() {
         use std::os::unix::fs::PermissionsExt;

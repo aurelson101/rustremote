@@ -19,12 +19,27 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
+## Préversion 0.9.7 — 2026-12-14
+
+Commandes RDP, redimensionnement, capture du clavier, imprimantes et partage
+explicite d’un dossier local en lecture/écriture. La compatibilité des
+périphériques dépend du client FreeRDP et de la stratégie du serveur.
+Le dossier partagé n’est pas repris par les échanges de profils.
+
 ## Import RDP et DMG 0.9.6 — 2026-12-14 — PARTIAL
 
 Import de fichiers .rdp directs et JSON, avec confirmation du compte et de la
 destination pour RDP. Aucun secret ou partage RDP repris. DMG Apple Silicon
 construit et vérifié sur macOS 15. Il reste à qualifier le parcours graphique
 d’import sur les trois systèmes. La préversion publiée reste la 0.9.5.
+Le diagnostic RDP distingue les erreurs NLA signalées par FreeRDP et les codes
+DNS/TLS sur macOS. Le défaut rencontré sur le serveur utilisateur reste à isoler.
+RDP réutilise le secret du profil depuis le trousseau. La saisie et son
+enregistrement sont proposés lorsqu’aucun secret n’est disponible.
+Le journal privé `rdp-diagnostic.log` distingue le coffre, le transfert du secret
+au client et les phases DNS, TLS et NLA selon les codes FreeRDP.
+La confirmation RDP peut être mémorisée localement pour les paramètres du
+profil. Une modification de la connexion redemande l’accord.
 
 ## MSI Windows 0.9.6 de test — 2026-12-14 — WIN-05 PARTIAL
 

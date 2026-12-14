@@ -25,9 +25,20 @@ pub fn read(reference: &str) -> Result<Option<Secret>, String> {
 pub fn write(reference: &str, value: &str) -> Result<(), String> {
     validate_password(value)?;
     let _access = ACCESS.lock().map_err(|_| "Coffre interrompu")?;
-    entry(reference)?
+    let entry = entry(reference)?;
+    entry
         .set_password(value)
-        .map_err(|_| "Le mot de passe n’a pas pu être enregistré dans le coffre système".into())
+        .map_err(|_| "Le mot de passe n’a pas pu être enregistré dans le coffre système")?;
+    if entry
+        .get_password()
+        .map(Secret::new)
+        .is_ok_and(|stored| stored.as_str() == value)
+    {
+        Ok(())
+    } else {
+        let _ = entry.delete_credential();
+        Err("Le coffre système n’a pas confirmé le mot de passe enregistré".into())
+    }
 }
 pub fn remove(reference: &str) -> Result<(), String> {
     let _access = ACCESS.lock().map_err(|_| "Coffre interrompu")?;

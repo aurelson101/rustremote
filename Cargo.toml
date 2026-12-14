@@ -1,6 +1,6 @@
 [package]
 name = "rustremote"
-version = "0.9.6"
+version = "0.9.7"
 edition = "2024"
 rust-version = "1.93"
 publish = false
@@ -25,6 +25,7 @@ serde_json = "1.0.157"
 tempfile = "3.27.0"
 vte = { package = "vte4", version = "=0.9.0", features = ["v0_70"] }
 ssh2 = "=0.9.7"
+sha2 = "0.11.3"
 base64 = "=0.21.7"
 keyring = { version = "=4.2.0", default-features = false, features = ["v1"] }
 zeroize = "1.8"

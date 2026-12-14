@@ -17,6 +17,7 @@ pub struct Preferences {
     pub black_terminal: bool,
     pub ping_enabled: bool,
     pub traceroute_enabled: bool,
+    pub rdp_approvals: Vec<String>,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -29,12 +30,41 @@ impl Default for Preferences {
             black_terminal: false,
             ping_enabled: true,
             traceroute_enabled: true,
+            rdp_approvals: Vec::new(),
         }
     }
 }
+/// Approval is local and tied to the exact RDP arguments and credential reference.
+pub fn rdp_approval(profile: &crate::profiles::SessionProfile) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let args = profile.freerdp_arguments().ok()?;
+    let encoded = serde_json::to_vec(&(&profile.name, &profile.credential_ref, args)).ok()?;
+    use std::fmt::Write as _;
+    let mut key = String::with_capacity(64);
+    for byte in Sha256::digest(encoded) {
+        write!(key, "{byte:02x}").ok()?;
+    }
+    Some(key)
+}
+
 impl Preferences {
+    pub fn remember_rdp(&mut self, approval: String) {
+        self.rdp_approvals.retain(|saved| saved != &approval);
+        if self.rdp_approvals.len() >= 128 {
+            self.rdp_approvals.remove(0);
+        }
+        self.rdp_approvals.push(approval);
+    }
     pub fn validate(&self) -> Result<(), String> {
         self.sftp.validate()?;
+        if self.rdp_approvals.len() > 128
+            || self
+                .rdp_approvals
+                .iter()
+                .any(|key| key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("Confirmations RDP mémorisées invalides".into());
+        }
         if !matches!(self.language.as_str(), "en" | "fr")
             || self.version != 1
             || !(8..=24).contains(&self.font_size)
@@ -102,6 +132,34 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remembered_rdp_confirmation_survives_reload_and_is_bound_to_options() {
+        let mut profile: crate::profiles::SessionProfile =
+            serde_json::from_value(serde_json::json!({
+                "name":"Test RDP", "host":"localhost", "port":3389, "username":"demo",
+                "favorite":false, "options":{"protocol":"Rdp","domain":"","width":1280,
+                    "height":720,"fullscreen":false,"clipboard":false}
+            }))
+            .unwrap();
+        let key = rdp_approval(&profile).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut preferences = Preferences::default();
+        preferences.remember_rdp(key.clone());
+        preferences.save(&path).unwrap();
+        assert_eq!(
+            Preferences::load(&path).unwrap().rdp_approvals,
+            vec![key.clone()]
+        );
+        profile.port = 3390;
+        assert_ne!(rdp_approval(&profile).as_deref(), Some(key.as_str()));
+        profile.port = 3389;
+        if let crate::profiles::ProtocolOptions::Rdp { clipboard, .. } = &mut profile.options {
+            *clipboard = true;
+        }
+        assert_ne!(rdp_approval(&profile).as_deref(), Some(key.as_str()));
+    }
+
     #[test]
     fn language_defaults_and_legacy_settings_are_compatible() {
         let old: Preferences = serde_json::from_str(r#"{"version":1,"font_size":11}"#).unwrap();

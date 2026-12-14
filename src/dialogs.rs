@@ -619,14 +619,26 @@ impl Controller {
                     && c.after != c.before
                     && let (Some(reference), Some(password)) = (&c.after, &c.password)
                 {
-                    crate::credentials::write(reference, password)?;
+                    let written = crate::credentials::write(reference, password);
+                    crate::rdp_log::event(if written.is_ok() {
+                        "keychain_write_verified"
+                    } else {
+                        "keychain_write_failed"
+                    });
+                    written?;
                     created = Some(reference.clone());
                 }
                 if let Err(message) = store.save(&data, false) {
+                    if credential.is_some() {
+                        crate::rdp_log::event("profile_save_failed");
+                    }
                     if let Some(reference) = created {
                         let _ = crate::credentials::remove(&reference);
                     }
                     return Err(message);
+                }
+                if credential.is_some() {
+                    crate::rdp_log::event("profile_save_ok");
                 }
                 let warning = credential
                     .as_ref()
@@ -945,9 +957,11 @@ impl Controller {
         let remember =
             gtk::ToggleButton::with_label("Enregistrer le mot de passe avec cette connexion");
         remember.set_active(
-            original
-                .as_ref()
-                .is_some_and(|p| p.credential_ref.is_some()),
+            self.0.demo_root.borrow().is_none()
+                && (selected_protocol == 1
+                    || original
+                        .as_ref()
+                        .is_some_and(|p| p.credential_ref.is_some())),
         );
         remember.set_sensitive(self.0.demo_root.borrow().is_none());
         remember.set_tooltip_text(Some("Protégé par le coffre système ; sinon conservé uniquement pendant cette ouverture de RustRemote"));
@@ -1072,7 +1086,12 @@ impl Controller {
         let domain_copy = domain.clone();
         let domain_caption = domain_label.clone();
         let authentication_copy = authentication.clone();
+        let remember_default = original.as_ref().is_none_or(|p| p.credential_ref.is_none());
+        let remember_copy = remember.clone();
         protocol.connect_selected_notify(move |drop| {
+            if remember_default && remember_copy.is_sensitive() {
+                remember_copy.set_active(drop.selected() == 1);
+            }
             authentication_copy.set_visible(drop.selected() <= 1);
             domain_copy.set_visible(drop.selected() <= 1);
             domain_caption.set_visible(drop.selected() <= 1);
@@ -1225,11 +1244,17 @@ impl Controller {
                 error.set_text("Ce nom de profil existe déjà.");
                 return;
             }
+            let rdp = matches!(profile.options, ProtocolOptions::Rdp { .. });
             let change = match controller.credential_change(
                 original_profile.as_ref(),
                 &mut profile,
                 password.text().as_str(),
-                remember.is_active(),
+                remember.is_active()
+                    && (!rdp
+                        || !password.text().is_empty()
+                        || original_profile
+                            .as_ref()
+                            .is_some_and(|p| p.credential_ref.is_some())),
             ) {
                 Ok(change) => change,
                 Err(message) => {
@@ -1296,7 +1321,11 @@ impl Controller {
         popover.set_parent(anchor);
         popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         let content = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        for action in ["Se connecter", "Modifier", "Déplacer…", "Déconnecter"] {
+        let mut actions = vec!["Se connecter", "Modifier", "Déplacer…", "Déconnecter"];
+        if profile.kind() == crate::profiles::SessionKind::Rdp {
+            actions.insert(1, "Commandes RDP…");
+        }
+        for action in actions {
             let item = gtk::Button::with_label(action);
             item.add_css_class("menu-item");
             if action == "Déconnecter" {
@@ -1334,6 +1363,32 @@ impl Controller {
                 match action {
                     "Se connecter" => controller.connect(index),
                     "Modifier" => controller.editor(Some(index), false),
+                    "Commandes RDP…" => {
+                        let dialog = controller.window("Commandes RDP…", 460);
+                        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                        content.add_css_class("dialog-content");
+                        let label = gtk::Label::new(Some(
+                            "Déplacez la fenêtre FreeRDP par sa barre de titre et redimensionnez-la par ses bords. Réglez le mode fenêtre, le presse-papiers, les imprimantes et le dossier dans le profil avant la prochaine connexion.",
+                        ));
+                        label.set_wrap(true);
+                        content.append(&label);
+                        #[cfg(target_os = "macos")]
+                        {
+                            let shortcuts = gtk::Label::new(Some("FreeRDP SDL3 : Maj droite + Entrée pour le plein écran, Maj droite + G pour la capture clavier et souris."));
+                            shortcuts.set_wrap(true);
+                            content.append(&shortcuts);
+                        }
+                        let edit = gtk::Button::with_label("Modifier les options RDP");
+                        let window = dialog.clone();
+                        let controller = controller.clone();
+                        edit.connect_clicked(move |_| {
+                            window.close();
+                            controller.editor(Some(index), true);
+                        });
+                        content.append(&edit);
+                        dialog.set_child(Some(&content));
+                        crate::i18n::present(&dialog);
+                    }
                     "Déplacer…" => controller.move_dialog(&format!("profile:{name}"), None),
                     _ => {
                         if let Some(session) = controller.0.terminals.borrow().get(&name) {
@@ -1516,6 +1571,40 @@ impl Controller {
         )));
         text.set_wrap(true);
         body.append(&text);
+        if let ProtocolOptions::Rdp {
+            clipboard,
+            clipboard_files,
+            settings,
+            ..
+        } = &profile.options
+        {
+            let mut shared = Vec::new();
+            if *clipboard {
+                shared.push(crate::i18n::text(if *clipboard_files {
+                    "Presse-papiers texte et fichiers"
+                } else {
+                    "Presse-papiers texte"
+                }));
+            }
+            if settings.printers {
+                shared.push(crate::i18n::text("Imprimantes locales"));
+            }
+            if settings.microphone {
+                shared.push(crate::i18n::text("Microphone local"));
+            }
+            if let Some(path) = &settings.shared_directory {
+                shared.push(format!(
+                    "{} {path}",
+                    crate::i18n::text("Dossier local en lecture/écriture")
+                ));
+            }
+            if !shared.is_empty() {
+                let label = gtk::Label::new(Some(&shared.join("\n")));
+                label.set_wrap(true);
+                label.set_selectable(true);
+                body.append(&label);
+            }
+        }
         let start = gtk::Button::with_label("Autoriser et connecter");
         body.append(&start);
         let cancel = gtk::Button::with_label("Annuler la connexion");
@@ -1528,29 +1617,103 @@ impl Controller {
         password.update_property(&[gtk::accessible::Property::Label(&crate::i18n::text(
             "Mot de passe pour cette connexion",
         ))]);
+        let rdp = matches!(profile.options, ProtocolOptions::Rdp { .. });
+        let password_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
         if matches!(
             profile.options,
             ProtocolOptions::Ssh { .. } | ProtocolOptions::Rdp { .. }
         ) {
-            let note = gtk::Label::new(Some(
-                "Mot de passe : laissez vide pour utiliser celui du profil ou l’authentification SSH par clé.",
-            ));
+            let note = gtk::Label::new(Some(if rdp {
+                "Mot de passe RDP"
+            } else {
+                "Mot de passe : laissez vide pour utiliser celui du profil ou l’authentification SSH par clé."
+            }));
             note.set_wrap(true);
-            body.prepend(&password);
-            body.prepend(&note);
+            password_box.append(&note);
+            password_box.append(&password);
+            body.prepend(&password_box);
+            if rdp {
+                let has_password = profile.credential_ref.is_some()
+                    || self
+                        .0
+                        .passwords
+                        .borrow()
+                        .contains_key(&credentials::cache_key(&profile));
+                password_box.set_visible(!has_password);
+            }
         }
         let error = gtk::Label::new(None);
         error.set_wrap(true);
         error.add_css_class("error");
         body.append(&error);
+        if rdp && self.0.demo_root.borrow().is_none() {
+            let save = gtk::Button::with_label("Enregistrer dans le profil");
+            let controller = self.clone();
+            let window = window.clone();
+            let error = error.clone();
+            let password = password.clone();
+            let expected = profile.clone();
+            save.connect_clicked(move |button| {
+                let value = password.text();
+                if value.is_empty() {
+                    password.grab_focus();
+                    return;
+                }
+                let mut data = controller.snapshot();
+                let Some(profile) = data.profiles.get_mut(index).filter(|p| **p == expected) else {
+                    error.set_text(
+                        "Ce profil a changé depuis l’ouverture. Rouvrez-le avant de modifier.",
+                    );
+                    return;
+                };
+                match controller.credential_change(Some(&expected), profile, &value, true) {
+                    Ok(change) => controller.persist_with_credentials(
+                        &window,
+                        button,
+                        &error,
+                        data,
+                        Some(change),
+                    ),
+                    Err(message) => error.set_text(&message),
+                }
+            });
+            password_box.append(&save);
+        }
+        let approval = crate::preferences::rdp_approval(&profile)
+            .filter(|_| self.0.demo_root.borrow().is_none());
+        let approved = approval
+            .as_ref()
+            .is_some_and(|key| self.0.preferences.borrow().rdp_approvals.contains(key));
+        let remember = gtk::CheckButton::with_label("Mémoriser cette confirmation RDP");
+        remember.set_visible(approval.is_some() && !approved);
+        body.insert_child_after(&remember, Some(&text));
+        if approved {
+            text.set_text(&crate::i18n::text("Connexion RDP en cours…"));
+            start.set_label(&crate::i18n::text("Se connecter"));
+        }
         let button = start.clone();
         start.connect_clicked(move |_| {
+            if remember.is_active() && let Some(key) = &approval
+                && !controller.0.preferences.borrow().rdp_approvals.contains(key)
+            {
+                if controller.0.busy.get() {
+                    error.set_text("Un enregistrement est déjà en cours. Réessayez ensuite.");
+                    return;
+                }
+                let mut prefs = controller.0.preferences.borrow().clone();
+                prefs.remember_rdp(key.clone());
+                match controller.preferences_path().and_then(|path| prefs.save(&path)) {
+                    Ok(()) => { controller.0.preferences.replace(prefs); }
+                    Err(message) => { error.set_text(&message); return; }
+                }
+            }
             let entered=if password.text().is_empty(){None}else{
                 if let Err(message)=crate::credentials::validate_password(password.text().as_str()){error.set_text(&message);return;}
                 Some(std::sync::Arc::new(crate::credentials::Secret::new(password.text().to_string())))
             };
             button.set_sensitive(false);set_input_sensitive(&password, false);
             let c=controller.clone();let profile=profile.clone();let w=w.clone();let b=button.clone();let e=error.clone();let p=password.clone();
+            let password_box = password_box.clone();
             controller.with_password(profile.clone(),entered,move|result|{
                 if !w.is_visible(){return;}
                 b.set_sensitive(true);p.set_sensitive(true);
@@ -1566,7 +1729,12 @@ impl Controller {
                     return;
                 }
                 if matches!(profile.options,ProtocolOptions::Rdp{..}){
-                    let Some(secret)=secret else{e.set_text("Saisissez le mot de passe RDP ici ou dans le profil");return;};
+                    let Some(secret) = secret else {
+                        password_box.set_visible(true);
+                        p.grab_focus();
+                        e.set_text("Saisissez le mot de passe RDP ici ou dans le profil");
+                        return;
+                    };
                     if c.0.external.borrow().get(&profile.name).is_some_and(|client|client.active()){e.set_text("Cette connexion RDP est déjà ouverte");return;}
                     b.set_sensitive(false);let name=profile.name.clone();let b=b.clone();let w=w.clone();let e=e.clone();let c=c.clone();
                     io(move||crate::external::Client::spawn(&profile,crate::credentials::Secret::new(secret.as_str().to_owned())),move|result|{
@@ -1593,8 +1761,11 @@ impl Controller {
                                 if let Some(code)=client.exit_code(){
                                     let message = match code {
                                         0 => format!("{name} · client RDP fermé"),
+                                        _ if client.reported_nla_error() => format!("{name} · {} ({code})", crate::i18n::text("FreeRDP signale un échec NLA/CredSSP")),
                                         #[cfg(target_os = "macos")]
                                         143 => format!("{name} · {}", crate::i18n::text("Échec TLS (143) · vérifiez le nom du serveur et son certificat RDP")),
+                                        #[cfg(target_os = "macos")]
+                                        140 => format!("{name} · {}", crate::i18n::text("Nom du serveur introuvable (140) · vérifiez le nom DNS complet et le VPN")),
                                         _ => format!("{name} · client RDP arrêté (code {code}) · vérifiez l’authentification, le certificat et la disponibilité du serveur"),
                                     };
                                     inner.status.set_text(&message);
@@ -1639,6 +1810,9 @@ impl Controller {
         });
         window.set_child(Some(&body));
         crate::i18n::present(&window);
+        if approved {
+            start.emit_clicked();
+        }
     }
 }
 

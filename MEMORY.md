@@ -1840,3 +1840,28 @@ Demande : vérifier, améliorer, déboguer et aligner les versions des trois paq
 - Commit `4f977c9` sur `test/windows-rdp-0.9.6`. Import .rdp direct UTF-8 ou UTF-16 avec BOM, cible et compte à confirmer. Sans reprise des secrets ni des redirections. Passerelle et RemoteApp refusées. Format privé JSON inchangé. Sur macOS le retour 143 de FreeRDP SDL indique un échec TLS. Un ancien processus ne remplace plus le statut d’une session relancée ou déconnectée.
 - `cargo fmt --all -- --check`, `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` et formatage, lint et tests du manifeste Windows réussis. Total 96 tests réussis, 3 ignorés. Scénario d’interface dans scripts/smoke-profiles.py mis à jour et syntaxe vérifiée, parcours graphique non exécuté.
 - `gh workflow run packages.yml --ref test/windows-rdp-0.9.6 -f macos_only=true` réussi (49243703872). DMG monté en lecture seule. `hdiutil verify`, `shasum -a 256 -c`, signature ad hoc `codesign --verify --deep --strict`, lien Applications, licences et `--version` vérifiés. Minimum 15.0. SHA-256 `cf6bf55af492016ef7e4fa4c53ceeda9b481066eeb5347e9e7f15f11c7b0fd6a`. Disque éjecté. Aucun remplacement local, aucune nouvelle release.
+
+### Diagnostic FreeRDP 0.9.6 — 2026-12-14
+
+- RustRemote distingue les codes SDL macOS DNS (140) et TLS (143), et affiche NLA/CredSSP lorsque FreeRDP émet un diagnostic NLA reconnu. Sortie brute lue par blocs bornés et non conservée. Aucun changement de politique NLA ou de certificat. Cause sur FRAZSRVDC04 à qualifier.
+- Format, check, clippy workspace et tests réussis (71 réussis, 2 ignorés). DMG local dans dist/diagnostic-rdp, Apple Silicon et macOS 27.2 minimum. SHA-256, montage en lecture seule, signature et version du binaire vérifiés.
+
+### Mot de passe RDP — 2026-12-14
+
+- La confirmation RDP masque le champ si le profil référence un secret du trousseau ou contient un secret en mémoire. Si le trousseau confirme que l’entrée est absente, la saisie réapparaît. Le bouton « Enregistrer dans le profil » utilise la transaction existante du coffre et du magasin. Une erreur de lecture du coffre reste visible.
+- Format, check, clippy workspace et tests réussis (71 réussis, 2 ignorés). DMG local dans dist/trousseau-rdp, Apple Silicon et macOS 27.2 minimum. SHA-256, montage en lecture seule, signature et version du binaire vérifiés. Parcours graphique et serveur distant non testés.
+
+### Journal de diagnostic RDP — 2026-12-14
+
+- Application en cours observée dans le volume du premier DMG 0.9.6, antérieur au correctif de saisie. Magasin utilisateur chiffré. Le nom complet FRAZSRVDC04.deftagroup.com se résout en 10.1.1.4 via les deux DNS. Aucune session réelle lancée.
+- Éditeur RDP précochant l’enregistrement au trousseau, vérification après écriture, journal privé borné `rdp-diagnostic.log` dans le dossier du profil. Événements prédéfinis et codes de sortie uniquement. Vérifications Cargo réussies, 71 tests réussis, deux ignorés. DMG Apple Silicon dans dist/rdp-journal, minimum 27.2, SHA-256, montage, signature et version vérifiés. Cause de la connexion réelle en attente d’une reproduction avec ce DMG.
+
+### Confirmation RDP mémorisée — 2026-12-14
+
+- Consentement explicite depuis la confirmation RDP, persistant dans les préférences locales. Empreinte liée au profil, à la référence du coffre et aux arguments FreeRDP. Les paramètres peuvent effacer les consentements mémorisés. Les contrôles TLS/NLA et hors ligne restent actifs.
+- Format, check, clippy et 72 tests réussis, deux ignorés. Test de persistance et d’invalidation lors d’un changement des options. DMG Apple Silicon dans dist/rdp-confirmation, minimum 27.2, SHA-256, montage en lecture seule et signature vérifiés. Parcours graphique non exécuté.
+
+### RustRemote 0.9.7 — 2026-12-14
+
+- Menu de commandes RDP macOS/Linux, options Windows. Les trois clients configurent presse-papiers, imprimantes, affichage et dossier choisi. Le dossier local est exclu des imports et exports, vérifié avant lancement et affiché à la confirmation. mstsc refuse un dossier configuré. Le journal exclut identifiants, secrets et traces brutes. TLS/NLA stricts, SSLKEYLOGFILE retiré du client Unix.
+- Format, check et clippy workspace et manifeste Windows réussis. 99 tests réussis, trois ignorés. Test de validation des options et retrait des dossiers dans les échanges. L’envoi réel à une imprimante et le transfert RDP de dossiers sur chaque système restent à qualifier. Les résultats des workflows sont liés dans les releases.
