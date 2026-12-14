@@ -1,4 +1,4 @@
-# Builds the release MSI and qualifies a silent install of the last published preview with
+# Builds the release MSI and qualifies a silent install of an earlier MSI version with
 # options, its in-place upgrade to this release with user data preserved, and a trace-free
 # uninstall. Versions come from scripts/package-version.py (written by the staging step).
 $ErrorActionPreference = 'Stop'
@@ -8,13 +8,9 @@ $stage = (Resolve-Path dist/msi-stage).Path
 $output = (New-Item -ItemType Directory dist/msi-output).FullName
 $packageVersion = (Get-Content dist/package-version.txt -Raw).Trim()
 $version = (Get-Content dist/msi-version.txt -Raw).Trim()
-# Previous public preview, pinned by the SHA-256 published with its release.
-$baseVersion = '0.1.1'
-$baseUrl = "https://github.com/aurelson101/rustremote/releases/download/windows-v$baseVersion-preview/RustRemote-Windows-Preview-$baseVersion-x64.msi"
-$baseSha256 = '43f994bf6707afeb816fbbcb6148d3df66bc9d91cfb5659ae4d3e12bacdd4a4a'
 
-function New-Msi($ver, $name) {
-    $msi = Join-Path $output $name
+function New-Msi($ver, $name, $directory = $output) {
+    $msi = Join-Path $directory $name
     & "$wix/heat.exe" dir $stage -nologo -cg PreviewFiles -dr INSTALLFOLDER -srd -scom -sreg -ag -var var.Stage -out dist/preview-files.wxs | Out-Host
     & "$wix/candle.exe" -nologo -arch x64 "-dStage=$stage" "-dVersion=$ver" -out dist/ packaging/windows/preview.wxs dist/preview-files.wxs | Out-Host
     & "$wix/light.exe" -nologo -out $msi dist/preview.wixobj dist/preview-files.wixobj | Out-Host
@@ -23,11 +19,9 @@ function New-Msi($ver, $name) {
     return $msi
 }
 $msi = New-Msi $version "RustRemote-Windows-Preview-$version-x64.msi"
-$baseMsi = Join-Path $env:RUNNER_TEMP "RustRemote-Windows-Preview-$baseVersion-x64.msi"
-Invoke-WebRequest -Uri $baseUrl -OutFile $baseMsi -TimeoutSec 120
-if ((Get-FileHash -Algorithm SHA256 $baseMsi).Hash.ToLowerInvariant() -ne $baseSha256) {
-    throw "Published $baseVersion MSI SHA-256 mismatch"
-}
+# Reuse the staged payload with a lower ProductVersion and a distinct ProductCode.
+# The fixture stays outside the release artifacts and survives release cleanup.
+$baseMsi = New-Msi '0.9.4' 'upgrade-fixture.msi' $env:RUNNER_TEMP
 
 function Invoke-Bounded($path, $arguments, $seconds = 120, $stdout = $null) {
     $redirect = if ($stdout) { @{ RedirectStandardOutput = $stdout } } else { @{} }
@@ -58,7 +52,7 @@ if (Test-Path $installed) { throw 'Preview installation path already exists' }
 $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
 $pathBefore = Get-MachinePath
 try {
-    # 1. Silent install of the published base version with every option.
+    # 1. Silent install of the upgrade fixture with every option.
     Invoke-Installer "/i `"$baseMsi`" /qn /norestart DESKTOPSHORTCUT=1 ADDTOPATH=1 /l*v `"$output/install-base.log`""
     $exe = Join-Path $installed 'rustremote-windows-probe.exe'
     if (-not (Test-Path (Join-Path $menu 'RustRemote.lnk'))) { throw 'Start menu shortcut was not installed' }
@@ -80,6 +74,10 @@ try {
     if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $version) { throw "Upgrade left $($entries.Count) entries, version $($entries[0].DisplayVersion)" }
     if (-not (Test-Path (Join-Path $userData 'upgrade-marker.txt'))) { throw 'Upgrade removed user data' }
     if (-not (Test-Path $exe)) { throw 'Upgrade removed the application' }
+    if (-not (Test-Path $desktop)) { throw 'Upgrade lost the desktop shortcut' }
+    if (@((Get-MachinePath).Split(';') | Where-Object { $_.TrimEnd('\') -eq $installed }).Count -ne 1) {
+        throw 'Upgrade lost or duplicated the system PATH entry'
+    }
     $process = Invoke-Bounded $exe '--smoke-ui'
     if ($process.ExitCode -ne 0) { throw "Upgraded application exited with $($process.ExitCode)" }
     $versionOut = Join-Path $env:RUNNER_TEMP 'rustremote-version.txt'

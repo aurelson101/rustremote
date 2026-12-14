@@ -1,4 +1,5 @@
 //! Feasibility probe, not the full RustRemote Windows application.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 use gtk::prelude::*;
 use std::{cell::Cell, rc::Rc, time::Duration};
 mod capture;

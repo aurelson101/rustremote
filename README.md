@@ -9,9 +9,9 @@ serial connections.
 **Preview software. English is the default; French is available in Settings
 (restart required).** Developed independently, without proprietary MobaXterm code.
 
-[macOS Apple Silicon preview](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.4-preview) ·
-[Linux AppImage 0.9.4](https://github.com/aurelson101/rustremote/releases/tag/linux-v0.9.4-preview) ·
-[Windows MSI preview](https://github.com/aurelson101/rustremote/releases/tag/windows-v0.9.4-preview) ·
+[macOS Apple Silicon preview](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.5-preview) ·
+[Linux AppImage 0.9.5](https://github.com/aurelson101/rustremote/releases/tag/linux-v0.9.5-preview) ·
+[Windows MSI preview](https://github.com/aurelson101/rustremote/releases/tag/windows-v0.9.5-preview) ·
 [Validation](docs/VALIDATION-0.9.2.md) · [Roadmap](docs/ROADMAP.md) ·
 [Security](docs/SECURITY.md) · [License](LICENSE)
 
@@ -134,7 +134,7 @@ in separate local labs; a complete real-Mac end-to-end test remains pending.
 
 ## macOS Apple Silicon preview
 
-The 0.9.4 preview provides SSH/SFTP, RDP via FreeRDP SDL and Apple Screen Sharing
+The 0.9.5 preview provides SSH/SFTP, RDP via FreeRDP SDL and Apple Screen Sharing
 over an SSH tunnel. The released package is built by CI on macOS 15; interactive
 tests were run on macOS 27.2.1 with Apple Silicon. Serial is available in simulation.
 
@@ -142,9 +142,9 @@ tests were run on macOS 27.2.1 with Apple Silicon. Serial is available in simula
    (`brew install freerdp`). The release requires macOS 15.0 or later
    (`LSMinimumSystemVersion`), the version its libraries were built for; a local
    build requires the macOS version of the build machine.
-2. Download `RustRemote-0.9.4-preview-macos-arm64.zip` and its SHA-256 file from
-   the [macOS preview release](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.4-preview).
-   Run `shasum -a 256 -c RustRemote-0.9.4-preview-macos-arm64.zip.sha256` beside the ZIP,
+2. Download `RustRemote-0.9.5-preview-macos-arm64.zip` and its SHA-256 file from
+   the [macOS preview release](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.5-preview).
+   Run `shasum -a 256 -c RustRemote-0.9.5-preview-macos-arm64.zip.sha256` beside the ZIP,
    then extract it and open `RustRemote.app`. The app is not notarized: if macOS
    blocks the first launch, choose **Open Anyway** in System Settings › Privacy &
    Security. Third-party licences are in `RustRemote.app/Contents/Resources/licenses`.
@@ -165,9 +165,11 @@ fingerprint. RDP against Windows and redirection of devices remain to be tested.
 ## Windows port — experimental preview
 
 Targets: **Windows 11 x64** and **Windows Server 2022 x64 with Desktop Experience**.
-The [experimental Windows x64 MSI](https://github.com/aurelson101/rustremote/releases/tag/windows-v0.9.4-preview)
+The [experimental Windows x64 MSI](https://github.com/aurelson101/rustremote/releases/tag/windows-v0.9.5-preview)
 is available. Full desktop feature parity, MSIX, and WinGet remain in progress.
-The GUI targets Windows Desktop Experience.
+The GUI targets Windows Desktop Experience. An MSI upgrade under the same Windows
+account keeps the desktop shortcut and PATH options. Pass `DESKTOPSHORTCUT=0`
+or `ADDTOPATH=0` to turn them off during the upgrade.
 
 The isolated [GTK4/ConPTY prototype](experiments/windows-probe/README.md) provides
 a live local terminal: ANSI/UTF-8 display, Unicode/IME input routing, terminal keys,
@@ -239,11 +241,11 @@ system protocol clients are required. The `-ABI.json` release asset records the
 libraries used to build this version.
 
 ```bash
-sha256sum -c RustRemote-0.9.4-preview-x86_64.AppImage.sha256
-chmod +x RustRemote-0.9.4-preview-x86_64.AppImage
-./RustRemote-0.9.4-preview-x86_64.AppImage
+sha256sum -c RustRemote-0.9.5-preview-x86_64.AppImage.sha256
+chmod +x RustRemote-0.9.5-preview-x86_64.AppImage
+./RustRemote-0.9.5-preview-x86_64.AppImage
 # Without FUSE:
-APPIMAGE_EXTRACT_AND_RUN=1 ./RustRemote-0.9.4-preview-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./RustRemote-0.9.5-preview-x86_64.AppImage
 ```
 
 Protocol clients: OpenSSH, **FreeRDP 3** (`xfreerdp3` or a verified version-3
@@ -272,7 +274,7 @@ The build downloads checksum-pinned base/toolchain inputs, vendors locked Rust
 crates, and installs build dependencies only inside `.tools/portable`.
 
 The Linux, macOS and Windows packages share one version, the root `Cargo.toml`
-version (source: 0.9.4). `python3 scripts/package-version.py --check` verifies
+version (source: 0.9.5). `python3 scripts/package-version.py --check` verifies
 that the shared core and the Windows preview manifests match it. The **Packages**
 workflow (push to `release/**` or manual run) builds and verifies the AppImage in
 Debian 12, the macOS bundle and the Windows MSI from the same commit, as CI

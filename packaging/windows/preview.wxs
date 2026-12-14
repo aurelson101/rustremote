@@ -17,6 +17,12 @@
     <MediaTemplate EmbedCab="yes" />
     <Property Id="DESKTOPSHORTCUT" Secure="yes" />
     <Property Id="ADDTOPATH" Secure="yes" />
+    <Property Id="PREV_DESKTOP" Secure="yes">
+      <RegistrySearch Id="PreviousDesktop" Root="HKCU" Key="Software\RustRemote" Name="Desktop" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="PREV_PATH" Secure="yes">
+      <RegistrySearch Id="PreviousPath" Root="HKCU" Key="Software\RustRemote" Name="Path" Type="raw" Win64="yes" />
+    </Property>
     <Property Id="REMOVEUSERDATA" Secure="yes" />
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -39,7 +45,7 @@
     </DirectoryRef>
     <DirectoryRef Id="DesktopFolder">
       <Component Id="DesktopShortcut" Guid="B2A41C7E-83D5-4F60-A1E9-5C7D0F2B6E48" Win64="yes">
-        <Condition>DESKTOPSHORTCUT = "1"</Condition>
+        <Condition>DESKTOPSHORTCUT = "1" OR (WIX_UPGRADE_DETECTED AND NOT DESKTOPSHORTCUT AND PREV_DESKTOP = "#1")</Condition>
         <Shortcut Id="DesktopAppShortcut" Name="RustRemote" Target="[INSTALLFOLDER]rustremote-windows-probe.exe"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryKey Root="HKCU" Key="Software\RustRemote" ForceDeleteOnUninstall="yes">
@@ -49,7 +55,7 @@
     </DirectoryRef>
     <DirectoryRef Id="INSTALLFOLDER">
       <Component Id="PathEntry" Guid="0D93E6A8-1B27-4C5F-8E34-7A6F9C1D2B05" Win64="yes">
-        <Condition>ADDTOPATH = "1"</Condition>
+        <Condition>ADDTOPATH = "1" OR (WIX_UPGRADE_DETECTED AND NOT ADDTOPATH AND PREV_PATH = "#1")</Condition>
         <Environment Id="AppPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" />
         <RegistryKey Root="HKCU" Key="Software\RustRemote" ForceDeleteOnUninstall="yes">
           <RegistryValue Name="Path" Type="integer" Value="1" KeyPath="yes" />

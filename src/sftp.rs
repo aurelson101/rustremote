@@ -153,29 +153,54 @@ impl Budget {
     }
     fn entry(&mut self, depth: usize) -> Result<(), String> {
         self.check()?;
+        if depth > self.limits.depth || self.entries >= self.limits.entries {
+            return Err(format!(
+                "Limite SFTP : {} entrées / {} niveaux",
+                self.limits.entries, self.limits.depth
+            ));
+        }
         self.entries += 1;
         if let Some(p) = &self.progress {
             p.entries.store(self.entries, Ordering::Relaxed);
         }
-        if depth > self.limits.depth || self.entries > self.limits.entries {
-            Err(format!(
-                "Limite SFTP : {} entrées / {} niveaux",
-                self.limits.entries, self.limits.depth
-            ))
+        Ok(())
+    }
+    fn check_size(&self, size: u64) -> Result<(), String> {
+        if size > self.limits.bytes().saturating_sub(self.bytes) {
+            Err(format!("Limite SFTP : {} Mio", self.limits.mib))
         } else {
             Ok(())
         }
     }
     fn bytes(&mut self, count: usize) -> Result<(), String> {
         self.check()?;
+        self.check_size(count as u64)?;
         self.bytes += count as u64;
         if let Some(p) = &self.progress {
             p.bytes.store(self.bytes, Ordering::Relaxed);
         }
-        if self.bytes > self.limits.bytes() {
-            Err(format!("Limite SFTP : {} Mio", self.limits.mib))
-        } else {
-            Ok(())
+        Ok(())
+    }
+    fn copy_file(
+        &mut self,
+        mut input: impl Read,
+        mut output: impl Write,
+        expected: Option<u64>,
+    ) -> Result<(), String> {
+        let start = self.bytes;
+        let mut chunk = [0; 16384];
+        loop {
+            self.check()?;
+            let n = input.read(&mut chunk).map_err(error)?;
+            let copied = self.bytes - start;
+            if expected.is_some_and(|size| copied + n as u64 > size || (n == 0 && copied != size)) {
+                return Err("Taille du fichier modifiée pendant le transfert SFTP".into());
+            }
+            if n == 0 {
+                return Ok(());
+            }
+            self.bytes(n)?;
+            output.write_all(&chunk[..n]).map_err(error)?;
         }
     }
 }
@@ -860,13 +885,12 @@ impl Connection {
                 self.upload(&entry.path(), &remote.join(name), depth + 1, budget)?;
             }
         } else if metadata.is_file() {
-            if metadata.len() > budget.limits.bytes().saturating_sub(budget.bytes) {
-                return Err(format!("Limite SFTP : {} Mio", budget.limits.mib));
-            }
-            let mut input = crate::sftp_platform::read(local, false).map_err(error)?;
-            if !input.metadata().map_err(error)?.is_file() {
+            let input = crate::sftp_platform::read(local, false).map_err(error)?;
+            let source = input.metadata().map_err(error)?;
+            if !source.is_file() {
                 return Err("Fichier régulier requis".into());
             }
+            budget.check_size(source.len())?;
             let mut output = self
                 .sftp
                 .open_mode(
@@ -876,16 +900,7 @@ impl Connection {
                     OpenType::File,
                 )
                 .map_err(error)?;
-            let mut chunk = [0; 16384];
-            loop {
-                budget.check()?;
-                let n = input.read(&mut chunk).map_err(error)?;
-                if n == 0 {
-                    break;
-                }
-                budget.bytes(n)?;
-                output.write_all(&chunk[..n]).map_err(error)?;
-            }
+            budget.copy_file(input, &mut output, Some(source.len()))?;
             output.close().map_err(error)?;
         } else {
             return Err("Liens et fichiers spéciaux refusés pour l’envoi".into());
@@ -914,18 +929,12 @@ impl Connection {
                 )?;
             }
         } else if metadata.is_file() {
-            let mut input = self.sftp.open(remote).map_err(error)?;
-            let mut output = crate::sftp_platform::create(local).map_err(error)?;
-            let mut chunk = [0; 16384];
-            loop {
-                budget.check()?;
-                let n = input.read(&mut chunk).map_err(error)?;
-                if n == 0 {
-                    break;
-                }
-                budget.bytes(n)?;
-                output.write_all(&chunk[..n]).map_err(error)?;
+            if let Some(size) = metadata.size {
+                budget.check_size(size)?;
             }
+            let input = self.sftp.open(remote).map_err(error)?;
+            let mut output = crate::sftp_platform::create(local).map_err(error)?;
+            budget.copy_file(input, &mut output, metadata.size)?;
             output.sync_all().map_err(error)?;
         } else {
             return Err("Liens et fichiers spéciaux distants refusés".into());
@@ -1048,6 +1057,19 @@ mod tests {
         assert_eq!(progress.snapshot(), (123, 1));
     }
     #[test]
+    fn transfer_checks_each_file_size_and_the_remaining_batch_budget() {
+        let mut budget = Budget::new(Arc::new(AtomicBool::new(false)));
+        let mut output = Vec::new();
+        budget.copy_file(&b"abc"[..], &mut output, None).unwrap();
+        budget.copy_file(&b"de"[..], &mut output, Some(2)).unwrap();
+        assert_eq!(output, b"abcde");
+        assert!(budget.check_size(budget.limits.bytes() - 5).is_ok());
+        assert!(budget.check_size(budget.limits.bytes() - 4).is_err());
+        assert!(budget.copy_file(&b"f"[..], &mut output, Some(2)).is_err());
+        assert!(budget.copy_file(&b"gh"[..], &mut output, Some(1)).is_err());
+        assert_eq!(output, b"abcdef");
+    }
+    #[test]
     fn configurable_limits_enforce_bounds_bytes_entries_and_depth() {
         let mut limits = Limits {
             mib: 1,
@@ -1060,11 +1082,13 @@ mod tests {
             .unwrap();
         budget.bytes(1024 * 1024).unwrap();
         assert!(budget.bytes(1).is_err());
+        assert_eq!(budget.bytes, 1024 * 1024);
         let mut budget = Budget::new(Arc::new(AtomicBool::new(false)))
             .with_limits(limits.clone())
             .unwrap();
         budget.entry(1).unwrap();
         assert!(budget.entry(1).is_err());
+        assert_eq!(budget.entries, 1);
         limits.seconds = 0;
         assert!(limits.validate().is_err());
         limits.seconds = 5;

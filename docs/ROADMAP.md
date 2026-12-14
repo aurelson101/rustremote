@@ -17,7 +17,15 @@ Homebrew. Apple/VNC ouvre Partage d’écran via tunnel SSH strict (labo local
 validé, vrai Mac distant non testé).
 Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale avec
 `python3 scripts/build-macos-app.py`.
-Distribution GitHub via le tag [macos-v0.9.3-preview](https://github.com/aurelson101/rustremote/releases/tag/macos-v0.9.3-preview) (0.9.2 précédente : macos-v0.9.2-preview).
+Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
+
+## Version 0.9.5 — 2026-12-14 — DONE localement
+
+P1-03 sur les trois systèmes : contrôle de la taille annoncée par fichier et du
+budget restant avant téléchargement. Windows : exécutable de distribution en mode
+graphique et conservation des options bureau/PATH pour le même compte. Le workflow
+Packages teste la mise à jour avec un MSI 0.9.4 reconstruit, indépendant des anciennes
+releases. Les résultats natifs de distribution sont associés aux tags de préversion.
 
 ## Version 0.9.4 des trois paquets — 2026-12-13 — DONE (pré-releases publiées)
 
