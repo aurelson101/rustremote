@@ -19,6 +19,13 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
+## Import RDP et DMG 0.9.6 — 2026-12-14 — PARTIAL
+
+Import de fichiers .rdp directs et JSON, avec confirmation du compte et de la
+destination pour RDP. Aucun secret ou partage RDP repris. DMG Apple Silicon
+construit et vérifié sur macOS 15. Il reste à qualifier le parcours graphique
+d’import sur les trois systèmes. La préversion publiée reste la 0.9.5.
+
 ## MSI Windows 0.9.6 de test — 2026-12-14 — WIN-05 PARTIAL
 
 La branche `test/windows-rdp-0.9.6` conserve FreeRDP comme client fourni. Avec un

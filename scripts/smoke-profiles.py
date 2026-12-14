@@ -558,7 +558,7 @@ with tempfile.TemporaryDirectory(prefix="rustremote-smoke-") as fixture:
         click("Créer le dossier")
         wait("Linux")
         click("Fichier")
-        click("Importer des profils…")
+        click("Importer des profils (.rdp, .json)…")
         text("Fichier à importer", str(Path("assets/simulations/serveur-ia.json").resolve()))
         click("Vérifier le fichier")
         wait("1 profil(s), 1 dossier(s) validés : Serveur IA — simulation")
@@ -569,6 +569,15 @@ with tempfile.TemporaryDirectory(prefix="rustremote-smoke-") as fixture:
         click("Confirmer l’import")
         wait("Nom de profil dupliqué.")
         click("Fermer l’import")
+        rdp = Path(fixture) / "Bureau importé.rdp"
+        rdp.write_text("full address:s:desktop.example.invalid:3390\r\n"
+                       "username:s:LAB\\demo\r\nredirectclipboard:i:1\r\n", encoding="utf-16")
+        action("import")
+        text("Fichier à importer", str(rdp))
+        click("Vérifier le fichier")
+        wait("RDP · desktop.example.invalid:3390")
+        click("Confirmer l’import")
+        wait("• Bureau importé")
         action("export")
         export = Path(fixture) / "export.json"
         text("Fichier d’export", str(export))
@@ -577,6 +586,9 @@ with tempfile.TemporaryDirectory(prefix="rustremote-smoke-") as fixture:
         absent("Exporter les profils RustRemote")
         exported = export.read_bytes()
         payload = json.loads(exported)
+        imported = next(p for p in payload["profiles"] if p["name"] == "Bureau importé")
+        assert imported["username"] == "demo" and imported["options"]["domain"] == "LAB"
+        assert not imported["options"]["clipboard"] and "credential_ref" not in imported
         assert "Linux" in payload["folders"] and any(p["simulation"] for p in payload["profiles"])
         assert b"PRIVATE KEY" not in exported and b'"password"' not in exported
         action("export")
