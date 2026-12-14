@@ -7,6 +7,10 @@ on:
         type: choice
         default: both
         options: [both, windows-2022, windows-11-arm]
+      arm_msi_sha256:
+        description: Optional published MSI SHA-256 for an installed FreeRDP test on Windows 11 ARM64
+        type: string
+        required: false
   workflow_call:
     inputs:
       target:
@@ -25,7 +29,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(inputs.target == 'windows-2022' && '["windows-2022"]' || inputs.target == 'windows-11-arm' && '["windows-11-arm"]' || '["windows-2022","windows-11-arm"]') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.runner == 'windows-11-arm' && inputs.arm_msi_sha256 && 40 || 25 }}
     defaults:
       run:
         shell: msys2 {0}
@@ -199,8 +203,31 @@ jobs:
           name: windows-preview-msi-x64
           path: dist/msi-output/
           if-no-files-found: error
+      - name: Verify and install the published x64 MSI on Windows 11 ARM64
+        if: matrix.runner == 'windows-11-arm' && inputs.arm_msi_sha256
+        shell: pwsh
+        timeout-minutes: 6
+        env:
+          EXPECTED_SHA256: ${{ inputs.arm_msi_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_SHA256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid MSI digest' }
+          $version = python scripts/package-version.py --msi
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $name = "RustRemote-Windows-Preview-$version-x64.msi"
+          $msi = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://github.com/aurelson101/rustremote/releases/download/windows-v$version-preview/$name" -OutFile $msi -TimeoutSec 120
+          if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $env:EXPECTED_SHA256) { throw 'MSI digest mismatch' }
+          $folder = Join-Path $env:ProgramFiles 'RustRemote Windows Preview'
+          if (Test-Path $folder) { throw 'Expected a clean runner' }
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru
+          if (-not $install.WaitForExit(180000)) { throw 'MSI installation timed out' }
+          if ($install.ExitCode -ne 0) { throw "MSI install failed ($($install.ExitCode))" }
+          $exe = Join-Path $folder 'rustremote-windows-probe.exe'
+          if (-not (Test-Path (Join-Path $folder 'wfreerdp.exe'))) { throw 'Bundled FreeRDP missing' }
+          "ARM_RDP_CLIENT=$exe" >> $env:GITHUB_ENV
       - name: Build isolated IronRDP reference peer
-        if: matrix.runner == 'windows-2022'
+        if: matrix.runner == 'windows-2022' || inputs.arm_msi_sha256
         run: python scripts/build-rdp-reference.py dist/rdp-reference
       - name: Diagnostic mstsc profile against IronRDP (known defect, non-gating)
         id: mstsc_reference
@@ -211,11 +238,12 @@ jobs:
           python scripts/test-rdp-nla-local.py --fetch-deps --native dist/msi-stage/rustremote-windows-probe.exe --reference dist/rdp-reference/target/debug/examples/server.exe | tee dist/windows-probe/mstsc-reference.json
       - name: RustRemote FreeRDP profile against IronRDP
         id: freerdp_reference
-        if: matrix.runner == 'windows-2022'
+        if: matrix.runner == 'windows-2022' || inputs.arm_msi_sha256
         continue-on-error: true
         run: |
           set -o pipefail
-          python scripts/test-rdp-nla-local.py --fetch-deps --native dist/msi-stage/rustremote-windows-probe.exe --reference dist/rdp-reference/target/debug/examples/server.exe --freerdp | tee dist/windows-probe/freerdp-reference.json
+          client="${ARM_RDP_CLIENT:-dist/msi-stage/rustremote-windows-probe.exe}"
+          python scripts/test-rdp-nla-local.py --fetch-deps --native "$client" --reference dist/rdp-reference/target/debug/examples/server.exe --freerdp | tee dist/windows-probe/freerdp-reference.json
       - name: Enforce native RDP qualification result
         if: always() && (steps.sspi_control.outcome == 'failure' || steps.freerdp_reference.outcome == 'failure')
         run: |
