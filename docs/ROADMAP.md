@@ -19,6 +19,20 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
+## MSI Windows 0.9.6 de test — 2026-12-14 — WIN-05 PARTIAL
+
+La branche `test/windows-rdp-0.9.6` conserve FreeRDP comme client fourni. Avec un
+secret enregistré, « Connect selected » lance la session directement, sauf si
+les fichiers, le micro ou les imprimantes sont partagés. Sinon, le mot de passe
+peut être saisi pour la session. Le mode texte seul est préservé dans les options.
+Aucun nouvel essai automatique après un échec d’authentification.
+
+Activation locale FreeRDP réussie avec les deux modes de mot de passe sur
+[Server 2022](https://github.com/aurelson101/rustremote/actions/runs/49236909248)
+et [Windows 11 ARM64](https://github.com/aurelson101/rustremote/actions/runs/49239072738).
+mstsc reste en échec CredSSP. La compatibilité avec un serveur Windows réel et
+les transferts via le presse-papiers restent à qualifier. Aucune publication 0.9.6.
+
 ## Version 0.9.5 — 2026-12-14 — DONE (trois préversions publiées)
 
 P1-03 sur les trois systèmes : contrôle de la taille annoncée par fichier et du
