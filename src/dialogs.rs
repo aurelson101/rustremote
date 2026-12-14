@@ -1587,8 +1587,17 @@ impl Controller {
                             let weak=std::rc::Rc::downgrade(&c.0);
                             gtk::glib::timeout_add_local(std::time::Duration::from_millis(400),move||{
                                 let Some(inner)=weak.upgrade() else{return gtk::glib::ControlFlow::Break;};
+                                if !inner.external.borrow().get(&name).is_some_and(|active| active.same_instance(&client)) {
+                                    return gtk::glib::ControlFlow::Break;
+                                }
                                 if let Some(code)=client.exit_code(){
-                                    inner.status.set_text(&if code==0{format!("{name} · client RDP fermé")}else{format!("{name} · client RDP arrêté (code {code}) · vérifiez l’authentification, le certificat et la disponibilité du serveur")});
+                                    let message = match code {
+                                        0 => format!("{name} · client RDP fermé"),
+                                        #[cfg(target_os = "macos")]
+                                        143 => format!("{name} · {}", crate::i18n::text("Échec TLS (143) · vérifiez le nom du serveur et son certificat RDP")),
+                                        _ => format!("{name} · client RDP arrêté (code {code}) · vérifiez l’authentification, le certificat et la disponibilité du serveur"),
+                                    };
+                                    inner.status.set_text(&message);
                                     gtk::glib::ControlFlow::Break
                                 }else{gtk::glib::ControlFlow::Continue}
                             });

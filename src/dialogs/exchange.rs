@@ -1,5 +1,6 @@
 use super::*;
 use crate::profiles::validate_folder;
+use rustremote_core::rdp_import::ImportFile;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 
@@ -55,16 +56,16 @@ impl Controller {
             self.startup();
             return;
         }
-        let window = self.window("Importer des profils RustRemote", 560);
+        let window = self.window("Importer des profils (.rdp, .json)", 560);
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
         body.add_css_class("dialog-content");
         let hint = gtk::Label::new(Some(
-            "JSON RustRemote uniquement (2 Mio max). Aucun secret accepté. Prévisualisation avant import, aucun remplacement ni connexion automatique.\nAprès l’import, choisissez les fichiers SSH locaux dans le profil (clé, known_hosts, configuration OpenSSH).",
+            "Bureau à distance Windows (.rdp) ou JSON RustRemote (2 Mio max). Vérifiez la destination avant de confirmer.\nLes mots de passe et les partages RDP sont ignorés. Aucune connexion automatique.",
         ));
         hint.set_wrap(true);
         body.append(&hint);
         let path = gtk::Entry::new();
-        path.set_placeholder_text(Some("Chemin du fichier .json"));
+        path.set_placeholder_text(Some("Chemin du fichier .rdp ou .json"));
         path.update_property(&[gtk::accessible::Property::Label(&crate::i18n::text(
             "Fichier à importer",
         ))]);
@@ -75,12 +76,17 @@ impl Controller {
         let field = path.clone();
         browse.connect_clicked(move |_| {
             let chooser = gtk::FileChooserNative::new(
-                Some("Importer un JSON RustRemote"),
+                Some(&crate::i18n::text("Importer des profils (.rdp, .json)")),
                 Some(&w),
                 gtk::FileChooserAction::Open,
                 Some("Choisir"),
                 Some("Annuler"),
             );
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("RDP / JSON"));
+            filter.add_suffix("rdp");
+            filter.add_suffix("json");
+            chooser.add_filter(&filter);
             let field = field.clone();
             chooser.connect_response(move |dialog, response| {
                 if response == gtk::ResponseType::Accept
@@ -99,20 +105,26 @@ impl Controller {
         message.set_lines(8);
         message.set_ellipsize(gtk::pango::EllipsizeMode::End);
         body.append(&message);
+        let account = gtk::Entry::new();
+        account.set_placeholder_text(Some("Utilisateur ou DOMAINE\\utilisateur"));
+        account.set_visible(false);
+        body.append(&account);
         let confirm = gtk::Button::with_label("Confirmer l’import");
         confirm.set_sensitive(false);
         body.append(&confirm);
-        let staged = Rc::new(RefCell::new(None::<Workspace>));
+        let staged = Rc::new(RefCell::new(None::<ImportFile>));
         let example = gtk::Button::with_label("Charger l’exemple Serveur IA (simulation)");
         body.append(&example);
         let s = staged.clone();
         let c = confirm.clone();
         let m = message.clone();
+        let a = account.clone();
         example.connect_clicked(move |_| {
             match Workspace::decode(include_bytes!("../../assets/simulations/serveur-ia.json")) {
                 Ok(data) => {
                     m.set_text("Exemple validé : Serveur IA dans Linux, simulation sans réseau");
-                    s.replace(Some(data));
+                    a.set_visible(false);
+                    s.replace(Some(ImportFile::Json(data)));
                     c.set_sensitive(true);
                 }
                 Err(e) => m.set_text(&e),
@@ -120,8 +132,12 @@ impl Controller {
         });
         let s = staged.clone();
         let c = confirm.clone();
+        let a = account.clone();
+        let m = message.clone();
         path.connect_changed(move |_| {
             s.replace(None);
+            a.set_visible(false);
+            m.set_text("");
             c.set_sensitive(false);
         });
         let staged_copy = staged.clone();
@@ -131,7 +147,10 @@ impl Controller {
         let c = confirm.clone();
         let w = window.clone();
         let path_copy = path.clone();
+        let input = account.clone();
         preview.connect_clicked(move |button| {
+            let account = input.clone();
+            account.set_visible(false);
             browse_copy.set_sensitive(false);
             example_copy.set_sensitive(false);
             staged_copy.replace(None);
@@ -154,7 +173,7 @@ impl Controller {
                     let file = std::fs::OpenOptions::new()
                         .read(true)
                         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                        .open(path)
+                        .open(&path)
                         .map_err(|_| "Fichier illisible ou lien symbolique refusé")?;
                     if !file
                         .metadata()
@@ -167,7 +186,7 @@ impl Controller {
                     file.take(store::MAX_SIZE + 1)
                         .read_to_end(&mut bytes)
                         .map_err(|_| "Lecture impossible")?;
-                    Workspace::decode(&bytes)
+                    ImportFile::decode(&path, &bytes)
                 },
                 move |result| {
                     browse.set_sensitive(true);
@@ -176,7 +195,14 @@ impl Controller {
                     field.set_sensitive(true);
                     w.set_deletable(true);
                     match result {
-                        Ok(data) => {
+                        Ok(ImportFile::Rdp(draft)) => {
+                            m.set_text(&format!("RDP · {}", draft.destination()));
+                            account.set_text(&draft.username);
+                            account.set_visible(true);
+                            staged.replace(Some(ImportFile::Rdp(draft)));
+                            c.set_sensitive(true);
+                        }
+                        Ok(ImportFile::Json(data)) => {
                             m.set_text(&format!(
                                 "{} profil(s), {} dossier(s) validés : {}",
                                 data.profiles.len(),
@@ -188,7 +214,7 @@ impl Controller {
                                     .collect::<Vec<_>>()
                                     .join(", ")
                             ));
-                            staged.replace(Some(data));
+                            staged.replace(Some(ImportFile::Json(data)));
                             c.set_sensitive(true);
                         }
                         Err(e) => m.set_text(&e),
@@ -200,7 +226,14 @@ impl Controller {
         let w = window.clone();
         confirm.connect_clicked(move |button| {
             if let Some(incoming) = staged.borrow().as_ref() {
-                match controller.snapshot().merge(incoming) {
+                let current = controller.snapshot();
+                let merged = match incoming {
+                    ImportFile::Json(data) => current.merge(data),
+                    ImportFile::Rdp(draft) => draft
+                        .workspace(&account.text())
+                        .and_then(|data| current.merge(&data)),
+                };
+                match merged {
                     Ok(data) => controller.persist(&w, button, &message, data),
                     Err(e) => message.set_text(&e),
                 }

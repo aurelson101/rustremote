@@ -6,6 +6,11 @@ on:
   push:
     branches: ['release/**']
   workflow_dispatch:
+    inputs:
+      macos_only:
+        description: Build only the macOS DMG
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -15,6 +20,7 @@ env:
   CARGO_TERM_COLOR: always
 jobs:
   linux-appimage:
+    if: ${{ !inputs.macos_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -61,34 +67,35 @@ jobs:
       - run: python3 scripts/package-version.py --check
       - name: Homebrew build dependencies
         run: brew install rust pkgconf gtk4 vte3 openssl@4
-      - name: Self-contained application bundle
+      - name: Build macOS disk image
         run: python3 scripts/build-macos-app.py
-      - name: Verify and archive
+      - name: Verify the mounted disk image
         run: |
           version=$(python3 scripts/package-version.py)
-          app=dist/RustRemote.app
+          dmg="RustRemote-$version-preview-macos-arm64.dmg"
+          (cd dist && shasum -a 256 -c "$dmg.sha256")
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "dist/$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          app="$mount/RustRemote.app"
           codesign --verify --strict --deep "$app"
           "$app/Contents/MacOS/rustremote" --version | tee dist/version.txt
           grep -Fx "RustRemote $version — macOS SSH/SFTP/RDP preview" dist/version.txt
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
           plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist" | tee dist/minimum-macos.txt
           test -s "$app/Contents/Resources/licenses/rust-crates/RUST-CRATES.txt"
-          stage=$(mktemp -d)
-          ditto "$app" "$stage/RustRemote.app"
-          cp LICENSE NOTICE "$stage/"
-          zip="RustRemote-$version-preview-macos-arm64.zip"
-          ditto -c -k --sequesterRsrc "$stage" "dist/$zip"
-          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: macos-app-arm64
+          name: macos-dmg-arm64
           path: |
-            dist/RustRemote-*-preview-macos-arm64.zip
-            dist/RustRemote-*-preview-macos-arm64.zip.sha256
+            dist/RustRemote-*-preview-macos-arm64.dmg
+            dist/RustRemote-*-preview-macos-arm64.dmg.sha256
             dist/minimum-macos.txt
           if-no-files-found: error
 
   windows-msi:
+    if: ${{ !inputs.macos_only }}
     permissions:
       contents: read
       actions: read

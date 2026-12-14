@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Build and sign a local RustRemote.app from the workspace."""
+"""Build a read-only macOS installer image with the signed RustRemote bundle."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -12,6 +14,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output-dir", type=Path, default=Path("dist"))
+parser.add_argument("--app-only", action="store_true", help="keep a standalone development bundle")
 parser.add_argument("--homebrew-runtime", action="store_true",
                     help="link against Homebrew at run time instead of bundling GTK/VTE")
 args = parser.parse_args()
@@ -165,21 +168,26 @@ if sys.platform != "darwin":
     parser.error("macOS is required to build the application bundle")
 
 root = Path(__file__).resolve().parent.parent
-destination = args.output_dir.resolve() / "RustRemote.app"
-if destination.exists() or destination.is_symlink():
-    parser.error(f"Bundle already exists: {destination}")
-
 metadata = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--format-version=1", "--no-deps", "--locked"], cwd=root
 ))
 version = next(p["version"] for p in metadata["packages"] if p["name"] == "rustremote")
+architecture = platform.machine()
+destination = args.output_dir.resolve() / (
+    "RustRemote.app" if args.app_only else f"RustRemote-{version}-preview-macos-{architecture}.dmg"
+)
+checksum = destination.with_suffix(".dmg.sha256")
+for path in [destination] if args.app_only else [destination, checksum]:
+    if path.exists() or path.is_symlink():
+        parser.error(f"Output already exists: {path}")
 binaries = Path(metadata["target_directory"]) / "release"
 subprocess.run(["cargo", "build", "--release", "--locked", "--bins"], cwd=root, check=True)
 destination.parent.mkdir(parents=True, exist_ok=True)
 
 with tempfile.TemporaryDirectory(prefix=".rustremote-build-", dir=destination.parent) as directory:
     staging = Path(directory)
-    bundle = staging / destination.name
+    volume = staging / "volume"
+    bundle = volume / "RustRemote.app"
     contents = bundle / "Contents"
     executables = contents / "MacOS"
     resources = contents / "Resources"
@@ -225,6 +233,17 @@ with tempfile.TemporaryDirectory(prefix=".rustremote-build-", dir=destination.pa
     subprocess.run(["codesign", "--force", "--sign", "-", str(executables / "rustremote-askpass")], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)
     subprocess.run(["codesign", "--verify", "--strict", "--deep", str(bundle)], check=True)
-    bundle.rename(destination)
+    if args.app_only:
+        bundle.rename(destination)
+    else:
+        (volume / "Applications").symlink_to("/Applications")
+        image = staging / destination.name
+        subprocess.run(["hdiutil", "create", "-volname", "RustRemote", "-fs", "HFS+",
+                        "-format", "UDZO", "-srcfolder", str(volume), str(image)], check=True)
+        subprocess.run(["hdiutil", "verify", str(image)], check=True)
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        image.rename(destination)
+        with checksum.open("x", encoding="ascii") as output:
+            output.write(f"{digest}  {destination.name}\n")
 
 print(destination)

@@ -2,6 +2,7 @@
 #[cfg(all(feature = "linux-adapters", unix))]
 mod linux;
 pub mod profiles;
+pub mod rdp_import;
 pub mod session_tree;
 #[cfg(all(feature = "linux-adapters", unix))]
 pub use linux::freerdp_binary;

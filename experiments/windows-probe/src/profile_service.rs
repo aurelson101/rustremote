@@ -123,13 +123,23 @@ pub fn open() -> Result<std::sync::Arc<dyn Backend>, String> {
 }
 
 pub fn import(path: &std::path::Path) -> Result<Workspace, String> {
+    match read_import(path)? {
+        rustremote_core::rdp_import::ImportFile::Json(data) => Ok(data),
+        _ => Err("Review the RDP account before importing".into()),
+    }
+}
+
+pub fn read_import(
+    path: &std::path::Path,
+) -> Result<rustremote_core::rdp_import::ImportFile, String> {
+    use rustremote_core::rdp_import::ImportFile;
     use std::io::Read;
     if !std::fs::symlink_metadata(path)
         .map_err(|_| "Cannot inspect imported file")?
         .file_type()
         .is_file()
     {
-        return Err("Import requires a regular JSON file".into());
+        return Err("Import requires a regular JSON or RDP file".into());
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
@@ -158,11 +168,13 @@ pub fn import(path: &std::path::Path) -> Result<Workspace, String> {
     file.take((rustremote_core::profiles::MAX_PROFILE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| "Cannot read imported profiles")?;
-    let mut workspace = Workspace::decode(&bytes)?;
-    for profile in &mut workspace.profiles {
-        profile.credential_ref = None;
+    let mut incoming = ImportFile::decode(path, &bytes)?;
+    if let ImportFile::Json(workspace) = &mut incoming {
+        for profile in &mut workspace.profiles {
+            profile.credential_ref = None;
+        }
     }
-    Ok(workspace)
+    Ok(incoming)
 }
 
 pub fn export(path: &std::path::Path, workspace: &Workspace) -> Result<(), String> {

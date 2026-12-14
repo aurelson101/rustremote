@@ -150,7 +150,8 @@ tests were run on macOS 27.2.1 with Apple Silicon. Serial is available in simula
    Security. Third-party licences are in `RustRemote.app/Contents/Resources/licenses`.
 3. The app is ad hoc signed. For a local build, install the build dependencies
    with `brew install rust pkgconf gtk4 vte3 openssl@4`, then run
-   `python3 scripts/build-macos-app.py` and open `dist/RustRemote.app`.
+   `python3 scripts/build-macos-app.py`. Verify the SHA-256 file in `dist`, open the
+   DMG and drag RustRemote to Applications. Use `--app-only` for a development bundle.
    `--homebrew-runtime` builds the older bundle that links to Homebrew instead.
 
 Application shortcuts use **Cmd** on macOS (Cmd+B sessions, Cmd+=/−/0 zoom,

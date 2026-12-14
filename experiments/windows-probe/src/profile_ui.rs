@@ -2,6 +2,7 @@
 use crate::profile_service::{self, Backend, SecretChange};
 use gtk::prelude::*;
 use rustremote_core::profiles::*;
+use rustremote_core::rdp_import::{ImportFile, RdpImport};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -69,6 +70,45 @@ struct Panel {
     folder_list: gtk::Label,
 }
 impl Panel {
+    fn preview_rdp(self: &Rc<Self>, draft: RdpImport) {
+        let Some(parent) = self.window.upgrade() else {
+            return;
+        };
+        let dialog = gtk::MessageDialog::builder()
+            .transient_for(&parent)
+            .modal(true)
+            .text(format!("Import RDP · {}", draft.destination()))
+            .secondary_text("Verify the account and destination. Passwords and shared resources are ignored. Importing does not connect.")
+            .buttons(gtk::ButtonsType::OkCancel)
+            .build();
+        let account = gtk::Entry::new();
+        account.set_placeholder_text(Some("User or DOMAIN\\user"));
+        account.set_text(&draft.username);
+        dialog.content_area().append(&account);
+        let error = gtk::Label::new(None);
+        error.set_wrap(true);
+        dialog.content_area().append(&error);
+        let weak = Rc::downgrade(self);
+        dialog.connect_response(move |d, response| {
+            if response == gtk::ResponseType::Ok
+                && let Some(panel) = weak.upgrade()
+                && !panel.busy.get()
+            {
+                let merged = draft
+                    .workspace(&account.text())
+                    .and_then(|incoming| panel.data.borrow().merge(&incoming));
+                match merged {
+                    Ok(data) => panel.persist(data, None),
+                    Err(message) => {
+                        error.set_text(&message);
+                        return;
+                    }
+                }
+            }
+            d.close();
+        });
+        dialog.present();
+    }
     fn busy(&self, busy: bool) {
         self.busy.set(busy);
         if let Some(window) = self.window.upgrade() {
@@ -666,7 +706,7 @@ fn build(
     for import in [true, false] {
         action(
             if import {
-                "Import JSON…"
+                "Import RDP / JSON…"
             } else {
                 "Export JSON…"
             },
@@ -675,7 +715,7 @@ fn build(
             move |p| {
                 let chooser = gtk::FileChooserNative::builder()
                     .title(if import {
-                        "Import profiles"
+                        "Import profiles (.rdp, .json)"
                     } else {
                         "Export profiles without secrets"
                     })
@@ -709,14 +749,17 @@ fn build(
                         p.busy(true);
                         let panel = p.clone();
                         worker(
-                            move || {
-                                profile_service::import(&path)
-                                    .and_then(|incoming| before.merge(&incoming))
+                            move || match profile_service::read_import(&path)? {
+                                ImportFile::Json(incoming) => {
+                                    before.merge(&incoming).map(ImportFile::Json)
+                                }
+                                rdp => Ok(rdp),
                             },
                             move |result| {
                                 panel.busy(false);
                                 match result {
-                                    Ok(data) => panel.persist(data, None),
+                                    Ok(ImportFile::Json(data)) => panel.persist(data, None),
+                                    Ok(ImportFile::Rdp(draft)) => panel.preview_rdp(draft),
                                     Err(error) => panel.status.set_text(&error),
                                 }
                             },

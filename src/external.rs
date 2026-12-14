@@ -170,6 +170,9 @@ impl Client {
     pub fn active(&self) -> bool {
         self.0.alive.load(Ordering::Relaxed)
     }
+    pub fn same_instance(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub fn exit_code(&self) -> Option<i32> {
         let code = self.0.exit.load(Ordering::Acquire);
         (code != -1000).then_some(code)

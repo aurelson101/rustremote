@@ -8,7 +8,7 @@ Nouvelle session	New session
 Nouveau profil…	New profile…
 Gestionnaire de profils…	Session manager…
 Nouveau dossier…	New folder…
-Importer des profils…	Import profiles…
+Importer des profils (.rdp, .json)…	Import profiles (.rdp, .json)…
 Exporter des profils…	Export profiles…
 Verrouiller les profils…	Lock profiles…
 Quitter	Quit
@@ -92,8 +92,12 @@ Chiffrer les profils	Encrypt profiles
 Phrase secrète	Passphrase
 Confirmation de la phrase secrète	Confirm passphrase
 Continuer sans chiffrement	Continue without encryption
-Importer des profils RustRemote	Import RustRemote profiles
-JSON RustRemote uniquement (2 Mio max). Aucun secret accepté. Prévisualisation avant import, aucun remplacement ni connexion automatique.	RustRemote JSON only (2 MiB max). Secrets are rejected. Preview before import. Existing profiles are preserved and no connections are opened.
+Importer des profils (.rdp, .json)	Import profiles (.rdp, .json)
+Bureau à distance Windows (.rdp) ou JSON RustRemote (2 Mio max). Vérifiez la destination avant de confirmer.	Windows Remote Desktop (.rdp) or RustRemote JSON (2 MiB max). Check the destination before confirming.
+Les mots de passe et les partages RDP sont ignorés. Aucune connexion automatique.	RDP passwords and sharing settings are ignored. No automatic connections.
+Chemin du fichier .rdp ou .json	Path to the .rdp or .json file
+Utilisateur ou DOMAINE\utilisateur	User or DOMAIN\user
+Échec TLS (143) · vérifiez le nom du serveur et son certificat RDP	TLS failed (143) · check the server name and RDP certificate
 Après l’import, choisissez les fichiers SSH locaux dans le profil (clé, known_hosts, configuration OpenSSH).	After import, select the local SSH files in the profile (key, known_hosts, OpenSSH configuration).
 Fichier à importer	Import file
 Prévisualiser l’import	Preview import

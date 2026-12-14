@@ -345,7 +345,7 @@ https://github.com/aurelson101/rustremote/blob/main/PRIVACY.md", env!("CARGO_PKG
                 ("Nouveau profil…", "app.new-profile"),
                 ("Gestionnaire de profils…", "app.profiles"),
                 ("Nouveau dossier…", "app.new-folder"),
-                ("Importer des profils…", "app.import"),
+                ("Importer des profils (.rdp, .json)…", "app.import"),
                 ("Exporter les profils…", "app.export"),
                 ("Verrouiller les profils…", "app.lock"),
                 ("Quitter", "app.quit"),
