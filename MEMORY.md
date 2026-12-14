@@ -1820,3 +1820,9 @@ Demande : vérifier, améliorer, déboguer et aligner les versions des trois paq
 - Windows : sous-système graphique en release. MSI : reprise des options bureau et PATH du même compte, sauf choix explicite. Le test d’upgrade reconstruit un MSI 0.9.4 avec la charge actuelle et contrôle les options après mise à jour. Il ne dépend plus de la publication 0.1.1.
 - Sur macOS arm64 : `python3 scripts/package-version.py --check`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` réussis (67 réussites, 2 ignorés). Formatage, clippy et tests du manifeste experiments/windows-probe réussis (25 réussites, 1 ignoré). `cargo audit` sur les deux verrous : aucune vulnérabilité signalée, 4 avertissements de maintenance sur le principal.
 - Distribution prévue via CI et Packages sur le même commit, tags `linux-v0.9.5-preview`, `macos-v0.9.5-preview`, `windows-v0.9.5-preview`. Conserver les anciens tags lors du retrait des anciennes releases.
+
+### Publication et contrôle complémentaire Windows — 2026-12-14
+
+- Commit `4999243` publié sous les trois tags 0.9.5 ci-dessus. CI 49228043777 et Packages 49228042130 réussis. Empreintes des sept fichiers publiés vérifiées. Sept anciennes releases retirées après sauvegarde temporaire, tags conservés.
+- CI 49231196903 réussie sur `c5d2b01`. Pour reproduire le test, lancer `windows-probe.yml` avec `target=windows-11-arm` et `arm_msi_sha256` égal à l’empreinte vérifiée du MSI de la version courante. L’entrée est facultative, sans dépendance de la CI normale à une release.
+- Run 49231196202 réussi. MSI 0.9.5 x64 vérifié et installé sur Windows 11 ARM64. FreeRDP a activé un bureau contre IronRDP local, certificat épinglé, sans ajout de CA. Contrôle SSPI réussi. Diagnostic mstsc en échec CredSSP sur Windows 11 ARM64 et Server 2022 (run Packages), non bloquant. Aucun hôte de production testé.

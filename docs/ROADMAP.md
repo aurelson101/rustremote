@@ -19,13 +19,18 @@ Logo intégré à la barre de titre et au paquet macOS. Reconstruction locale av
 `python3 scripts/build-macos-app.py`.
 Les [préversions GitHub](https://github.com/aurelson101/rustremote/releases) sont séparées par plateforme.
 
-## Version 0.9.5 — 2026-12-14 — DONE localement
+## Version 0.9.5 — 2026-12-14 — DONE (trois préversions publiées)
 
 P1-03 sur les trois systèmes : contrôle de la taille annoncée par fichier et du
 budget restant avant téléchargement. Windows : exécutable de distribution en mode
 graphique et conservation des options bureau/PATH pour le même compte. Le workflow
 Packages teste la mise à jour avec un MSI 0.9.4 reconstruit, indépendant des anciennes
-releases. Les résultats natifs de distribution sont associés aux tags de préversion.
+releases. Les trois paquets sont publiés sur le commit `4999243`.
+
+WIN-05 reste partiel. Le [test du MSI publié sur Windows 11 ARM64](https://github.com/aurelson101/rustremote/actions/runs/49231196202)
+valide l’activation du bureau FreeRDP contre IronRDP en boucle locale, en émulation x64.
+Le diagnostic mstsc échoue toujours à l’étape CredSSP. Une session sur hôte Windows
+réel et le presse-papiers restent à qualifier.
 
 ## Version 0.9.4 des trois paquets — 2026-12-13 — DONE (pré-releases publiées)
 

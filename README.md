@@ -205,19 +205,19 @@ runner, not mockups or screenshots of the complete Windows product.
 
 ![Native Server 2022 live ConPTY terminal](docs/screenshots/windows-server2022-terminal.png)
 
-The Windows prototype also has an experimental mstsc adapter and an RDP options
-dialog (display, domain, audio, printers and monitors). Profile passwords are
-read from Credential Manager and passed as current-user DPAPI ciphertext in a
-private temporary launch file; Windows policies may still request a prompt.
-Automatic authentication remains unqualified. The Server 2022 and Windows 11
-ARM64 (x64 emulation) loopback tests pass file confirmations, TLS 1.2 and NTLM,
-then resets at the CredSSP public-key exchange. Windows certificate-chain and
-revocation checks pass in the lab. DPAPI readback and `mstsc /edit`
-tests validate storage and file loading only. Native desktop sessions and
-clipboard qualification remain pending. Confirm Windows dialogs for the expected
-destination; file-opening permission is separate from server authentication.
+The Windows MSI uses the bundled FreeRDP client. The
+[Windows 11 ARM64 check](https://github.com/aurelson101/rustremote/actions/runs/49231196202)
+verified the published x64 MSI's SHA-256, installed it under emulation and
+activated a desktop against a local IronRDP server with certificate pinning.
+[Windows Server 2022](https://github.com/aurelson101/rustremote/actions/runs/49228042130)
+also passed the FreeRDP test with the staged client. These checks cover a local
+test peer. Sessions with a real Windows host and clipboard support remain unverified.
 
-Still required: RDP session/clipboard validation and graphical Apple/VNC integration, remaining application adapters, full UI workflows and
+If the bundled client is missing, the experimental mstsc fallback may be used.
+Its loopback diagnostic fails at the CredSSP public-key exchange on both Windows
+runners. The native SSPI check passes separately.
+
+Still required: graphical Apple/VNC integration, remaining application adapters, full UI workflows and
 installer/dependency-security tests.
 The distribution order remains **functional Windows MVP → tested MSI → WinGet →
 MSIX and signing**. See the [ordered roadmap](docs/ROADMAP.md).
