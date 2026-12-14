@@ -107,6 +107,7 @@ pub fn freerdp_binary() -> Option<std::path::PathBuf> {
 pub fn launch_freerdp(
     profile: SessionProfile,
     stop: std::sync::mpsc::Receiver<()>,
+    session_password: Option<zeroize::Zeroizing<String>>,
 ) -> Result<(), String> {
     use std::{
         io::Write,
@@ -115,8 +116,11 @@ pub fn launch_freerdp(
     };
     let args = profile.freerdp_arguments()?;
     let binary = freerdp_binary().ok_or("FreeRDP is missing from the RustRemote installation")?;
-    let secret = crate::win_credentials::read(&profile)?
-        .ok_or("Save the RDP password in the profile before launching FreeRDP")?;
+    let secret = match session_password {
+        Some(secret) => secret,
+        None => crate::win_credentials::read(&profile)?
+            .ok_or("The saved password is missing. Update or clear it in the profile.")?,
+    };
     // FreeRDP's forced stdin reader uses a fixed 512-byte buffer.
     if secret.is_empty() || secret.len() > 511 || secret.contains(['\0', '\r', '\n']) {
         return Err(
@@ -520,7 +524,7 @@ fn edit_fixture(
 
 /// Ephemeral native-client lab: only a fixed fake account and literal loopback peer.
 #[cfg(windows)]
-pub fn nla_lab(use_freerdp: bool) -> Result<String, String> {
+pub fn nla_lab(use_freerdp: bool, session_only: bool) -> Result<String, String> {
     use std::{
         io::Read,
         path::PathBuf,
@@ -589,14 +593,19 @@ pub fn nla_lab(use_freerdp: bool) -> Result<String, String> {
     }
     let backend = crate::profile_service::laboratory()?;
     let mut profile = input.profile.clone();
-    profile.credential_ref = Some(backend.credential_write(&profile, &input.secret)?);
+    let session_password = if use_freerdp && session_only {
+        Some(Zeroizing::new(std::mem::take(&mut input.secret)))
+    } else {
+        profile.credential_ref = Some(backend.credential_write(&profile, &input.secret)?);
+        None
+    };
     input.secret.zeroize();
     let (stop, receiver) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("rdp-nla-fixture".into())
         .spawn(move || {
             if use_freerdp {
-                launch_freerdp(profile, receiver)
+                launch_freerdp(profile, receiver, session_password)
             } else {
                 launch(profile, receiver)
             }

@@ -639,7 +639,12 @@ $events+=@{channel=$channel;id=$record.Id;codes=$codes}
 }
 }catch{$channels+=@{channel=$channel;state='empty_or_unavailable'}}
 }
-@{channels=$channels;events=$events}|ConvertTo-Json -Depth 5 -Compress
+$guard=$null
+try {
+    $services=(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -OperationTimeoutSec 5 -ErrorAction Stop).SecurityServicesRunning
+    if ($null -ne $services) { $guard=($services -contains 1) }
+} catch {}
+@{channels=$channels;events=$events;credential_guard_running=$guard}|ConvertTo-Json -Depth 5 -Compress
 """
     return json.loads(powershell(script,root,extra={"RUSTREMOTE_NLA_PIDS":",".join(str(int(pid)) for pid in pids),"RUSTREMOTE_NLA_STARTED":started}))
 
@@ -733,7 +738,10 @@ def main():
     parser.add_argument("--fetch-deps",action="store_true")
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--freerdp", action="store_true")
+    parser.add_argument("--session-only", action="store_true")
     args=parser.parse_args()
+    if args.session_only and not args.freerdp:
+        parser.error("Session passwords require the FreeRDP fixture")
     if (args.reference and not args.native) or (args.freerdp and not args.reference):
         parser.error("The reference peer requires the native actor; FreeRDP requires the reference peer")
     if not args.verify_fixture and not (sys.platform=="win32" and os.environ.get("GITHUB_ACTIONS")=="true"):
@@ -774,6 +782,8 @@ def main():
                 CURRENT_STAGE="native-client"
                 started=datetime.datetime.now(datetime.timezone.utc).isoformat()
                 command=[str(args.native.resolve(strict=True)),"--self-test-rdp-nla-freerdp" if args.freerdp else "--self-test-rdp-nla"]
+                if args.session_only:
+                    command.append("--session-only")
                 with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8") as process:
                     try:
                         try:
@@ -802,7 +812,7 @@ def main():
             if not all(peer.state.get(key) for key in required):
                 raise RuntimeError("Native RDP profile credential was not authenticated")
             report=dict(result="PASS",target="127.0.0.1",client="freerdp" if args.freerdp else "native_sspi" if args.verify_sspi_fixture else "pyspnego" if args.verify_fixture else "mstsc",
-                        real_windows_account=False,desktop_session=bool(args.reference),**peer.state)
+                        real_windows_account=False,desktop_session=bool(args.reference),session_only=args.session_only,**peer.state)
         except Exception:
             FAILURE_STAGE=CURRENT_STAGE
             if peer:

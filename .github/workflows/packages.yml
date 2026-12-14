@@ -89,6 +89,9 @@ jobs:
           if-no-files-found: error
 
   windows-msi:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows-probe.yml
     with:
       target: both

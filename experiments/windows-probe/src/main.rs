@@ -154,7 +154,10 @@ fn main() -> std::process::ExitCode {
         )
     }) {
         #[cfg(windows)]
-        let result = rdp::nla_lab(args.iter().any(|a| a == "--self-test-rdp-nla-freerdp"));
+        let result = rdp::nla_lab(
+            args.iter().any(|a| a == "--self-test-rdp-nla-freerdp"),
+            args.iter().any(|a| a == "--session-only"),
+        );
         #[cfg(not(windows))]
         let result: Result<String, String> = Err("Native RDP NLA lab requires Windows".into());
         return match result {

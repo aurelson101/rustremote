@@ -8,7 +8,11 @@ on:
         default: both
         options: [both, windows-2022, windows-11-arm]
       arm_msi_sha256:
-        description: Optional published MSI SHA-256 for an installed FreeRDP test on Windows 11 ARM64
+        description: Optional MSI SHA-256 for an installed FreeRDP test on Windows 11 ARM64
+        type: string
+        required: false
+      arm_msi_run:
+        description: Optional build run ID for an unpublished MSI from this commit (requires SHA-256)
         type: string
         required: false
   workflow_call:
@@ -19,6 +23,7 @@ on:
         default: both
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: windows-feasibility-probe
   cancel-in-progress: false
@@ -203,20 +208,39 @@ jobs:
           name: windows-preview-msi-x64
           path: dist/msi-output/
           if-no-files-found: error
-      - name: Verify and install the published x64 MSI on Windows 11 ARM64
+      - name: Download candidate MSI from the same commit
+        if: matrix.runner == 'windows-11-arm' && inputs.arm_msi_run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.arm_msi_run }}
+          EXPECTED_SHA256: ${{ inputs.arm_msi_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:BUILD_RUN -notmatch '\A\d+\z' -or $env:EXPECTED_SHA256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid build ID or digest' }
+          $sha = gh run view $env:BUILD_RUN --json headSha --jq .headSha
+          if ($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA) { throw 'MSI source commit mismatch' }
+          gh run download $env:BUILD_RUN --name windows-preview-msi-x64 --dir "$env:RUNNER_TEMP/candidate"
+          if ($LASTEXITCODE -ne 0) { throw 'MSI download failed' }
+      - name: Verify and install the x64 MSI on Windows 11 ARM64
         if: matrix.runner == 'windows-11-arm' && inputs.arm_msi_sha256
         shell: pwsh
         timeout-minutes: 6
         env:
           EXPECTED_SHA256: ${{ inputs.arm_msi_sha256 }}
+          BUILD_RUN: ${{ inputs.arm_msi_run }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:EXPECTED_SHA256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid MSI digest' }
           $version = python scripts/package-version.py --msi
           if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
           $name = "RustRemote-Windows-Preview-$version-x64.msi"
-          $msi = Join-Path $env:RUNNER_TEMP $name
-          Invoke-WebRequest "https://github.com/aurelson101/rustremote/releases/download/windows-v$version-preview/$name" -OutFile $msi -TimeoutSec 120
+          if ($env:BUILD_RUN) {
+            $msi = Join-Path $env:RUNNER_TEMP "candidate/$name"
+          } else {
+            $msi = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest "https://github.com/aurelson101/rustremote/releases/download/windows-v$version-preview/$name" -OutFile $msi -TimeoutSec 120
+          }
           if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $env:EXPECTED_SHA256) { throw 'MSI digest mismatch' }
           $folder = Join-Path $env:ProgramFiles 'RustRemote Windows Preview'
           if (Test-Path $folder) { throw 'Expected a clean runner' }
@@ -241,9 +265,10 @@ jobs:
         if: matrix.runner == 'windows-2022' || inputs.arm_msi_sha256
         continue-on-error: true
         run: |
-          set -o pipefail
+          set -eo pipefail
           client="${ARM_RDP_CLIENT:-dist/msi-stage/rustremote-windows-probe.exe}"
           python scripts/test-rdp-nla-local.py --fetch-deps --native "$client" --reference dist/rdp-reference/target/debug/examples/server.exe --freerdp | tee dist/windows-probe/freerdp-reference.json
+          python scripts/test-rdp-nla-local.py --fetch-deps --native "$client" --reference dist/rdp-reference/target/debug/examples/server.exe --freerdp --session-only | tee dist/windows-probe/freerdp-session.json
       - name: Enforce native RDP qualification result
         if: always() && (steps.sspi_control.outcome == 'failure' || steps.freerdp_reference.outcome == 'failure')
         run: |

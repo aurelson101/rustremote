@@ -994,11 +994,16 @@ pub fn smoke(parent: &gtk::ApplicationWindow, result: Rc<Cell<bool>>, capture: b
                                 if let Some(check) = widget.downcast_ref::<gtk::CheckButton>()
                                     && check.label().is_some_and(|t| {
                                         t == "Use multiple monitors"
-                                            || t == "Allow clipboard (text and files with mstsc)"
                                             || t == "Redirect local printers"
                                     })
                                 {
                                     check.set_active(true);
+                                }
+                                if widget.widget_name() == "rdp-clipboard"
+                                    && let Some(clip) = widget.downcast_ref::<gtk::DropDown>()
+                                    && clip.selected() == 1
+                                {
+                                    clip.set_selected(2);
                                 }
                                 if widget.widget_name() == "rdp-monitors"
                                     && let Some(entry) = widget.downcast_ref::<gtk::Entry>()

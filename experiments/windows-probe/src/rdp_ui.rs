@@ -1,6 +1,7 @@
 use gtk::prelude::*;
 use rustremote_core::profiles::{ProtocolOptions, SessionProfile};
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
+use zeroize::Zeroizing;
 
 pub fn options(
     parent: &gtk::ApplicationWindow,
@@ -69,18 +70,21 @@ pub fn options(
             .collect::<Vec<_>>()
             .join(","),
     );
-    let clip = gtk::CheckButton::with_label("Allow clipboard (text and files with mstsc)");
-    clip.set_active(*clipboard && *clipboard_files);
+    let clip = gtk::DropDown::from_strings(&["Disabled", "Text only", "Text and files"]);
+    clip.set_widget_name("rdp-clipboard");
+    clip.set_selected(u32::from(*clipboard) + u32::from(*clipboard_files));
     let mic = gtk::CheckButton::with_label("Redirect microphone");
     mic.set_active(settings.microphone);
     let printers = gtk::CheckButton::with_label("Redirect local printers");
     printers.set_active(settings.printers);
-    for check in [&full, &multi, &clip, &mic, &printers] {
+    form.append(&gtk::Label::new(Some("Clipboard")));
+    form.append(&clip);
+    for check in [&full, &multi, &mic, &printers] {
         form.append(check);
     }
     form.append(&monitors);
     let note = gtk::Label::new(Some(
-        "NLA/CredSSP and strict certificate validation are enabled. Drive, USB, smart-card and serial redirection remain disabled. Text-only clipboard and SHA256 certificate pins cannot be enforced by this adapter. A saved profile password is read from Windows Credential Manager and encrypted with current-user DPAPI in the private temporary launch file. Windows policies may still require a prompt.",
+        "NLA and certificate checks are required. The bundled client supports text-only clipboard and certificate fingerprints. Drives, USB, smart cards and serial ports stay disabled.",
     ));
     note.set_wrap(true);
     form.append(&note);
@@ -128,8 +132,8 @@ pub fn options(
             *width = w.value_as_int() as u16;
             *height = h.value_as_int() as u16;
             *fullscreen = full.is_active();
-            *clipboard = clip.is_active();
-            *clipboard_files = clip.is_active();
+            *clipboard = matches!(clip.selected(), 1 | 2);
+            *clipboard_files = clip.selected() == 2;
             settings.size_mode = size.selected() as u8;
             settings.audio_mode = audio.selected() as u8;
             settings.multi_monitor = multi.is_active();
@@ -149,11 +153,44 @@ pub fn options(
     dialog.present();
 }
 
-pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<(), String> {
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Start {
+    Saved,
+    ConfirmSharing,
+    AskPassword,
+    Native,
+}
+
+fn start_mode(profile: &SessionProfile, bundled: bool) -> Result<Start, String> {
     profile.freerdp_arguments()?;
-    if !cfg!(windows) {
-        return Err("mstsc requires Windows".into());
+    if !bundled {
+        crate::rdp::configuration(profile)?;
+        return Ok(Start::Native);
     }
+    if profile.credential_ref.is_none() {
+        return Ok(Start::AskPassword);
+    }
+    if let ProtocolOptions::Rdp {
+        clipboard_files,
+        settings,
+        ..
+    } = &profile.options
+        && (*clipboard_files || settings.microphone || settings.printers)
+    {
+        return Ok(Start::ConfirmSharing);
+    }
+    Ok(Start::Saved)
+}
+
+pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("This RDP client requires Windows".into());
+    }
+    #[cfg(windows)]
+    let bundled = crate::rdp::freerdp_binary().is_some();
+    #[cfg(not(windows))]
+    let bundled = false;
+    let mode = start_mode(&profile, bundled)?;
     let app = parent.application().ok_or("Application unavailable")?;
     if app.windows().len() >= 18 {
         return Err("Close an existing session first".into());
@@ -163,7 +200,14 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
     body.set_margin_bottom(16);
     body.set_margin_start(16);
     body.set_margin_end(16);
-    if let ProtocolOptions::Rdp { domain, .. } = &profile.options {
+    if let ProtocolOptions::Rdp {
+        domain,
+        clipboard,
+        clipboard_files,
+        settings,
+        ..
+    } = &profile.options
+    {
         let destination = gtk::Label::new(Some(&format!(
             "Target: {} / port {}\nAccount: {} · Domain: {}",
             profile.host, profile.port, profile.username, domain
@@ -171,24 +215,52 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
         destination.set_wrap(true);
         destination.set_selectable(true);
         body.append(&destination);
+        let mut shared = Vec::new();
+        if *clipboard {
+            shared.push(if *clipboard_files {
+                "clipboard (text and files)"
+            } else {
+                "clipboard (text only)"
+            });
+        }
+        if settings.microphone {
+            shared.push("microphone");
+        }
+        if settings.printers {
+            shared.push("printers");
+        }
+        if !shared.is_empty() {
+            let label = gtk::Label::new(Some(&format!("Sharing: {}", shared.join(", "))));
+            label.set_wrap(true);
+            body.append(&label);
+        }
     }
-    let status = gtk::Label::new(Some(
-        "Windows may first ask permission to open RDP files, then ask you to confirm this destination. Check the address above and enable only the local resources you want to share. Windows may still request credentials. Close the native RDP window to disconnect.",
-    ));
+    let status = gtk::Label::new(Some(match mode {
+        Start::Native => {
+            "The bundled client is missing. Windows Remote Desktop may fail during CredSSP. Check the destination before continuing."
+        }
+        Start::AskPassword => "Enter the password for this session. It will not be saved.",
+        Start::ConfirmSharing => "Check the shared resources before connecting.",
+        Start::Saved => "Connecting…",
+    }));
     status.set_wrap(true);
     body.append(&status);
-    // FreeRDP is the supported Windows client: mstsc fails CredSSP against every tested peer.
-    // The choice is only shown when the bundled client is missing (mstsc fallback).
-    let engine = gtk::CheckButton::with_label("Use FreeRDP");
-    #[cfg(windows)]
-    {
-        let available = crate::rdp::freerdp_binary().is_some();
-        engine.set_sensitive(available);
-        engine.set_active(available);
-        engine.set_visible(!available);
+    let password = gtk::PasswordEntry::new();
+    password.set_visible(mode == Start::AskPassword);
+    body.append(&password);
+    let start = gtk::Button::with_label(if mode == Start::Native {
+        "Open Windows Remote Desktop"
+    } else {
+        "Connect"
+    });
+    if mode == Start::AskPassword {
+        let button = start.downgrade();
+        password.connect_activate(move |_| {
+            if let Some(button) = button.upgrade() {
+                button.emit_clicked();
+            }
+        });
     }
-    body.append(&engine);
-    let start = gtk::Button::with_label("Connect");
     body.append(&start);
     let window = gtk::ApplicationWindow::builder()
         .application(&app)
@@ -200,41 +272,44 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
         .build();
     let (stop, rx) = std::sync::mpsc::channel();
     let rx = Rc::new(std::cell::RefCell::new(Some(rx)));
-    let started = Rc::new(Cell::new(false));
     let weak = status.downgrade();
     start.connect_clicked(move |button| {
-        if started.replace(true) {
+        let session_password =
+            (mode == Start::AskPassword).then(|| Zeroizing::new(password.text().to_string()));
+        if session_password.as_ref().is_some_and(|s| s.is_empty()) {
+            password.grab_focus();
             return;
-        }
-        button.set_sensitive(false);
-        let use_freerdp = engine.is_active();
-        engine.set_sensitive(false);
-        if let Some(status) = weak.upgrade() {
-            status.set_text(if use_freerdp {
-                "Opening FreeRDP with the saved profile password. Server authentication is required."
-            } else {
-                "Opening Windows Remote Desktop. Check its security dialogs and destination."
-            });
         }
         let Some(receiver) = rx.borrow_mut().take() else {
             return;
         };
+        password.set_text("");
+        button.grab_focus();
+        password.set_visible(false);
+        button.set_sensitive(false);
+        if let Some(status) = weak.upgrade() {
+            status.set_text(if bundled {
+                "Opening secure RDP session… Close this window to disconnect."
+            } else {
+                "Opening Windows Remote Desktop. Check its security dialogs and destination."
+            });
+        }
         let profile = profile.clone();
         let weak = weak.clone();
         crate::profile_ui::worker(
             move || {
                 #[cfg(windows)]
                 {
-                    if use_freerdp {
-                        crate::rdp::launch_freerdp(profile, receiver)
+                    if bundled {
+                        crate::rdp::launch_freerdp(profile, receiver, session_password)
                     } else {
                         crate::rdp::launch(profile, receiver)
                     }
                 }
                 #[cfg(not(windows))]
                 {
-                    let _ = (profile, receiver, use_freerdp);
-                    Err("mstsc requires Windows".into())
+                    let _ = (profile, receiver, session_password);
+                    Err("This RDP client requires Windows".into())
                 }
             },
             move |result| {
@@ -252,5 +327,41 @@ pub fn open(parent: &gtk::ApplicationWindow, profile: SessionProfile) -> Result<
         gtk::glib::Propagation::Proceed
     });
     window.present();
+    if mode == Start::Saved {
+        start.emit_clicked();
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rdp_mode_respects_credentials_sharing_and_trust() {
+        let mut profile: SessionProfile = serde_json::from_value(serde_json::json!({
+            "name":"RDP", "host":"127.0.0.1", "port":3389, "username":"user", "favorite":false,
+            "options":{"protocol":"Rdp","domain":"","width":1280,"height":720,
+                "fullscreen":false, "clipboard":true, "clipboard_files":false}
+        }))
+        .unwrap();
+        assert_eq!(start_mode(&profile, true), Ok(Start::AskPassword));
+        assert!(start_mode(&profile, false).is_err());
+        profile.credential_ref = Some("e0a306ec-71ee-44d0-bc89-dcf7f657135a".into());
+        assert_eq!(start_mode(&profile, true), Ok(Start::Saved));
+        if let ProtocolOptions::Rdp {
+            clipboard_files, ..
+        } = &mut profile.options
+        {
+            *clipboard_files = true;
+        }
+        assert_eq!(start_mode(&profile, true), Ok(Start::ConfirmSharing));
+        assert_eq!(start_mode(&profile, false), Ok(Start::Native));
+        if let ProtocolOptions::Rdp { settings, .. } = &mut profile.options {
+            settings.certificate_sha256 = Some("a".repeat(64));
+        }
+        assert!(start_mode(&profile, false).is_err());
+        profile.simulation = true;
+        assert!(start_mode(&profile, true).is_err());
+    }
 }
